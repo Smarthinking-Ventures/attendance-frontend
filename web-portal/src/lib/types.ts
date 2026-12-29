@@ -8,7 +8,8 @@ export type DeviceStatus = "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
 export type Platform = "ANDROID" | "IOS" | "WEB";
 export type GeofenceType = "CIRCLE" | "POLYGON";
 export type SiteStatus = "ACTIVE" | "INACTIVE";
-export type PunchType = "CHECK_IN" | "CHECK_OUT";
+/** BREAK_OUT starts a break, BREAK_IN ends it. */
+export type PunchType = "CHECK_IN" | "CHECK_OUT" | "BREAK_OUT" | "BREAK_IN";
 export type PunchSource = "MOBILE" | "AUTO" | "MANUAL";
 export type PunchReview = "NONE" | "SUSPICIOUS" | "VERIFIED";
 export type AttendanceStatus =
@@ -145,6 +146,7 @@ export interface AttendanceDay {
   checkOutSiteId: string | null;
   status: AttendanceStatus;
   workedMinutes: number;
+  breakMinutes: number;
   lateMinutes: number;
   earlyExitMinutes: number;
   isAutoCheckout: boolean;

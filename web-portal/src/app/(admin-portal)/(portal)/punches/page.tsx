@@ -5,7 +5,6 @@ import { AlertTriangle, Download, Eye, Fingerprint, RotateCcw, ShieldAlert, Shie
 
 import { PageHeader } from "@/components/shared/layout/PageHeader";
 import {
-  Badge,
   Button,
   Card,
   EmptyState,
@@ -22,7 +21,7 @@ import {
   Th,
   Tr,
 } from "@/components/shared/ui";
-import { ReviewBadge } from "@/components/shared/ui/status";
+import { PUNCH_TYPE_META, PunchTypeBadge, ReviewBadge } from "@/components/shared/ui/status";
 import { DateRangeInput, FilterChip, MapLink, PageSizeSelect, SortTh, useSort } from "@/components/admin-portal/attendance/controls";
 import { compare, downloadCsv, inRange, istDate } from "@/components/admin-portal/attendance/utils";
 import { cn } from "@/lib/cn";
@@ -127,7 +126,7 @@ export default function PunchesPage() {
           p.serverTime,
           u.employeeCode,
           u.fullName,
-          humanize(p.type),
+          PUNCH_TYPE_META[p.type].label,
           humanize(p.source),
           p.siteName,
           p.distanceFromSiteM,
@@ -145,7 +144,7 @@ export default function PunchesPage() {
     <>
       <PageHeader
         title="Punches"
-        subtitle="Every check-in and check-out with location, device and selfie"
+        subtitle="Every check-in, check-out and break with location, device and selfie"
         breadcrumbs={[{ label: "Attendance", href: "/attendance" }, { label: "Punches" }]}
         actions={
           <Button onClick={exportCsv} disabled={!rows.length}>
@@ -177,8 +176,9 @@ export default function PunchesPage() {
           </Select>
           <Select value={type} onChange={(e) => p1(setType)(e.target.value as "" | PunchType)} className="w-40" aria-label="Type">
             <option value="">All types</option>
-            <option value="CHECK_IN">Check-in</option>
-            <option value="CHECK_OUT">Check-out</option>
+            {(Object.keys(PUNCH_TYPE_META) as PunchType[]).map((t) => (
+              <option key={t} value={t}>{PUNCH_TYPE_META[t].label}</option>
+            ))}
           </Select>
           <Select value={review} onChange={(e) => p1(setReview)(e.target.value as "" | PunchReview)} className="w-44" aria-label="Review status">
             <option value="">Any review status</option>
@@ -236,7 +236,7 @@ export default function PunchesPage() {
                       <PersonCell name={u.fullName} sub={u.employeeCode} size={30} href={`/users/${u.id}`} />
                     </Td>
                     <Td>
-                      <Badge tone={p.type === "CHECK_IN" ? "green" : "navy"}>{p.type === "CHECK_IN" ? "Check-in" : "Check-out"}</Badge>
+                      <PunchTypeBadge type={p.type} />
                     </Td>
                     <Td className="text-muted">{humanize(p.source)}</Td>
                     <Td className="text-muted">{p.siteName ?? "–"}</Td>
@@ -355,7 +355,7 @@ function ReviewModal({
       open
       onClose={onClose}
       title="Review punch"
-      subtitle={`${u.fullName} · ${punch.type === "CHECK_IN" ? "Check-in" : "Check-out"} at ${fmtTime(punch.serverTime)}, ${fmtDate(istDate(punch.serverTime))}`}
+      subtitle={`${u.fullName} · ${PUNCH_TYPE_META[punch.type].label} at ${fmtTime(punch.serverTime)}, ${fmtDate(istDate(punch.serverTime))}`}
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>

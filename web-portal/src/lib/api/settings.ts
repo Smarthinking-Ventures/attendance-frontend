@@ -8,6 +8,7 @@ export interface SettingValues {
   max_location_age_s: number;
   default_radius_m: number;
   strict_accuracy_buffer: boolean;
+  outside_tolerance_min: number;
   early_checkin_min: number;
   auto_checkout_after_min: number;
   phone_time_diff_flag_min: number;

@@ -20,7 +20,7 @@ import {
   Th,
   Tr,
 } from "@/components/shared/ui";
-import { ReasonBadge } from "@/components/shared/ui/status";
+import { PUNCH_TYPE_META, PunchTypeBadge, ReasonBadge } from "@/components/shared/ui/status";
 import { ActionsMenu, DateRangeInput, MapLink, MultiSelect, PageSizeSelect, SortTh, useSort } from "@/components/admin-portal/attendance/controls";
 import { ReasonSummary } from "@/components/admin-portal/attendance/ReasonSummary";
 import { addDays, compare, downloadCsv, inRange, istDate } from "@/components/admin-portal/attendance/utils";
@@ -156,7 +156,7 @@ export default function BlockedAttemptsPage() {
           b.serverTime,
           u.employeeCode,
           u.fullName,
-          humanize(b.attemptType),
+          PUNCH_TYPE_META[b.attemptType].label,
           b.reason,
           b.nearestSiteName,
           b.distanceFromSiteM,
@@ -285,7 +285,7 @@ export default function BlockedAttemptsPage() {
                       <PersonCell name={u.fullName} sub={u.employeeCode} size={30} href={`/users/${u.id}`} />
                     </Td>
                     <Td>
-                      <Badge tone={b.attemptType === "CHECK_IN" ? "green" : "navy"}>{b.attemptType === "CHECK_IN" ? "Check-in" : "Check-out"}</Badge>
+                      <PunchTypeBadge type={b.attemptType} />
                     </Td>
                     <Td>
                       <ReasonBadge reason={b.reason} />
@@ -329,7 +329,7 @@ export default function BlockedAttemptsPage() {
           <div className="space-y-4">
             <div className="divide-y divide-line">
               <KeyValue label="Reason" value={<ReasonBadge reason={detail.reason} />} />
-              <KeyValue label="Attempt" value={humanize(detail.attemptType)} />
+              <KeyValue label="Attempt" value={PUNCH_TYPE_META[detail.attemptType].label} />
               <KeyValue label="Source" value={humanize(detail.source)} />
               <KeyValue label="Device" value={`${detail.deviceModel} · ${detail.deviceUid}`} />
             </div>

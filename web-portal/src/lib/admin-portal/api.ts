@@ -25,6 +25,7 @@ import {
   type AttendanceDayDto,
   type AttendanceEditRequest,
   type AuditLogDto,
+  type BreakDto,
   type BlockedAttemptDto,
   type BlockedAttemptListMeta,
   type ListResponse,
@@ -323,6 +324,11 @@ export const listPunches = async (f: { from: string; to: string; site_id?: strin
 
 export const reviewPunch = (id: string, status: Exclude<PunchReview, "NONE">, remark?: string) =>
   api.patch<PunchReviewResponse>(`/punches/${id}/review`, { review_status: status, ...(remark ? { remark } : {}) });
+
+/* ---------- breaks ---------- */
+
+/** Every break started in the range, newest first. */
+export const listBreaks = (f: { from: string; to: string }) => api.all<BreakDto>("/breaks", { ...f, sort: "-start_at" });
 
 /* ---------- blocked attempts ---------- */
 

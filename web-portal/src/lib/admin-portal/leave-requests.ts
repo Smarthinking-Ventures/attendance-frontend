@@ -3,7 +3,7 @@
 /** Leave requests: list + approve / reject (BRD 9.3 /leave-requests; Admin, Super Admin and Manager for their team). */
 
 import { fromLeaveRequest, type LeaveRequestDto } from "@/lib/api";
-import type { LeaveRequest } from "@/lib/types";
+import type { LeaveRequest, Role } from "@/lib/types";
 import { businessToday } from "@/lib/format";
 
 import { loadRefData } from "./ref-data";
@@ -13,8 +13,9 @@ export type LeaveRequestRow = LeaveRequest & {
   user: { id: string; fullName: string; employeeCode: string };
   department: { id: string; name: string } | null;
   leaveTypeName: string;
-  /** Whoever decided the request (null while pending). */
+  /** Whoever decided the request (null while pending). On a cancelled request: whoever had approved it, if anyone. */
   approver: string | null;
+  approverRole: Role | null;
 };
 
 export type LeaveDecision = "approve" | "reject";
@@ -25,11 +26,18 @@ const toLeaveRequestRow = (r: LeaveRequestDto): LeaveRequestRow => ({
   department: r.user.department?.id ? { id: r.user.department.id, name: r.user.department.name } : null,
   leaveTypeName: r.leave_type.name,
   approver: r.approver?.fullName ?? null,
+  approverRole: r.approver?.role ?? null,
 });
 
 /** Every request the signed-in person may see, newest first. */
 export const listLeaveRequests = async (): Promise<LeaveRequestRow[]> =>
   (await api.all<LeaveRequestDto>("/leave-requests", { sort: "-created_at" })).map(toLeaveRequestRow);
+
+/** Requests waiting for a decision, for the top-bar bell. */
+export async function pendingLeaveSummary(limit = 3) {
+  const res = await api.page<LeaveRequestDto>("/leave-requests", { status: "PENDING", sort: "-created_at", page: 1, limit });
+  return { total: res.meta.total, latest: res.data.map(toLeaveRequestRow) };
+}
 
 /** Department filter options. */
 export async function loadLeaveFilters() {

@@ -183,6 +183,12 @@ export interface MonthSummary {
   total_minutes: number;
 }
 
+/**
+ * Days with a late check-in. Not `summary.late`, which has only the days whose status is LATE: someone late who then
+ * leaves early or forgets to check out gets another status, and was late all the same.
+ */
+export const lateDays = (days: Pick<MonthDayRow, "late_minutes">[]) => days.filter((d) => d.late_minutes > 0).length;
+
 export interface MonthAttendanceResponse {
   month: IsoMonth;
   days: MonthDayRow[];
@@ -193,7 +199,7 @@ export interface MonthAttendanceResponse {
 
 export interface MyPunch {
   id: Id;
-  punch_type: PunchType | "BREAK_OUT" | "BREAK_IN";
+  punch_type: PunchType;
   source: string;
   is_offline: boolean;
   synced_at: IsoDateTime | null;

@@ -1,10 +1,11 @@
 "use client";
 
+import { useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { CalendarCheck2, CalendarClock, CalendarX2, Check, Eye, Hourglass, Paperclip, RotateCcw, X } from "lucide-react";
+import { Ban, CalendarCheck2, CalendarClock, CalendarX2, Check, Eye, Hourglass, Paperclip, RotateCcw, X } from "lucide-react";
 
 import { DateRangeInput, PageSizeSelect, SortTh, useSort } from "@/components/admin-portal/attendance/controls";
-import { LeaveRequestModal, type LeaveModalMode } from "@/components/admin-portal/leaves/LeaveRequestModal";
+import { approverText, LeaveRequestModal, type LeaveModalMode } from "@/components/admin-portal/leaves/LeaveRequestModal";
 import { fmtDays, fmtHalfDay } from "@/components/admin-portal/leaves/leave-utils";
 import { errorNotice, LoadState, PageNotice, type Notice } from "@/components/admin-portal/PageNotice";
 import { PageHeader } from "@/components/shared/layout/PageHeader";
@@ -28,7 +29,9 @@ async function loadLeaveRequests() {
   return { requests, ...filters };
 }
 
-type Tab = Exclude<LeaveRequestStatus, "CANCELLED"> | "ALL";
+type Tab = LeaveRequestStatus | "ALL";
+const TABS: Tab[] = ["PENDING", "APPROVED", "REJECTED", "CANCELLED", "ALL"];
+const tabOf = (v: string | null) => TABS.find((t) => t === v) ?? null;
 type SortKey = "applied" | "employee" | "from" | "days";
 
 /** Business month (YYYY-MM, IST) of a timestamp. */
@@ -36,11 +39,16 @@ const monthOf = (iso: string | null) => (iso ? businessToday(new Date(iso)).slic
 
 /** W18 — Leave requests queue (default tab PENDING). Approve / reject with a remark. */
 export default function LeaveRequestsPage() {
-  const { data, error, loading, reload } = useAsync(loadLeaveRequests, []);
+  const router = useRouter();
+  const params = useSearchParams();
+  // Links from the bell: ?tab=CANCELLED&request=<id>. A new link also refetches, so that its request is in the list.
+  const linkedTab = tabOf(params.get("tab"));
+  const linkedId = params.get("request");
+  const { data, error, loading, reload } = useAsync(loadLeaveRequests, [linkedId]);
   const today = leaveToday();
   const month = today.slice(0, 7);
   const list = useMemo(() => data?.requests ?? [], [data]);
-  const [tab, setTab] = useState<Tab>("PENDING");
+  const [tab, setTab] = useState<Tab>(linkedTab ?? "PENDING");
   const [query, setQuery] = useState("");
   const [deptId, setDeptId] = useDeptScope(); // shared with the top-bar department filter
   const [from, setFrom] = useState("");
@@ -48,8 +56,22 @@ export default function LeaveRequestsPage() {
   const [attachment, setAttachment] = useState("");
   const { sort, onSort } = useSort<SortKey>("applied");
   const [page, setPage] = useState(1);
+  const [seenTab, setSeenTab] = useState(linkedTab);
+  if (linkedTab !== seenTab) {
+    setSeenTab(linkedTab);
+    if (linkedTab) {
+      setTab(linkedTab);
+      setPage(1);
+    }
+  }
   const [pageSize, setPageSize] = useState(10);
-  const [target, setTarget] = useState<{ mode: LeaveModalMode; request: LeaveRequestRow } | null>(null);
+  const [picked, setTarget] = useState<{ mode: LeaveModalMode; request: LeaveRequestRow } | null>(null);
+  const linked = linkedId ? list.find((r) => r.id === linkedId) : undefined;
+  const target = picked ?? (linked ? { mode: "view" as const, request: linked } : null);
+  const closeTarget = () => {
+    setTarget(null);
+    if (linkedId || linkedTab) router.replace("/leave-requests", { scroll: false });
+  };
   const [typeId, setTypeId] = useState("");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
@@ -79,6 +101,7 @@ export default function LeaveRequestsPage() {
     PENDING: filtered.filter((r) => r.status === "PENDING").length,
     APPROVED: filtered.filter((r) => r.status === "APPROVED").length,
     REJECTED: filtered.filter((r) => r.status === "REJECTED").length,
+    CANCELLED: filtered.filter((r) => r.status === "CANCELLED").length,
     ALL: filtered.length,
   };
 
@@ -96,6 +119,8 @@ export default function LeaveRequestsPage() {
       return sort.dir === "asc" ? r : -r;
     });
   const pageRows = rows.slice((page - 1) * pageSize, page * pageSize);
+  // On the Cancelled tab, who cancelled matters most: these columns make room for it (View still shows them).
+  const full = tab !== "CANCELLED";
   const filtersActive = !!(deptId || typeId || from || to || attachment || query);
 
   const kpi = {
@@ -103,6 +128,7 @@ export default function LeaveRequestsPage() {
     onLeaveToday: list.filter((r) => r.status === "APPROVED" && coversDay(r, today)).length,
     approved: list.filter((r) => r.status === "APPROVED" && monthOf(r.decidedAt) === month).length,
     rejected: list.filter((r) => r.status === "REJECTED" && monthOf(r.decidedAt) === month).length,
+    cancelled: list.filter((r) => r.status === "CANCELLED" && monthOf(r.decidedAt) === month).length,
   };
 
   const reset = () => {
@@ -135,7 +161,7 @@ export default function LeaveRequestsPage() {
     } catch (e) {
       setNotice(errorNotice(e, "Couldn't update the leave request."));
     } finally {
-      setTarget(null);
+      closeTarget();
       setBusy(false);
     }
   };
@@ -144,11 +170,12 @@ export default function LeaveRequestsPage() {
     <>
       <PageHeader title="Leave requests" subtitle="Review leave applied by employees. Approved leave is deducted from their balance." breadcrumbs={[{ label: "Leave requests" }]} />
 
-      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-4">
+      <div className="mb-6 grid grid-cols-2 gap-4 md:grid-cols-3 xl:grid-cols-5">
         <KpiCard label="Pending" value={kpi.pending} sub="Waiting for a decision" icon={<Hourglass size={18} />} tone="amber" active={tab === "PENDING"} onClick={() => showTab("PENDING")} />
         <KpiCard label="On leave today" value={kpi.onLeaveToday} sub={fmtDate(today)} icon={<CalendarClock size={18} />} tone="blue" />
         <KpiCard label="Approved" value={kpi.approved} sub="Decided this month" icon={<CalendarCheck2 size={18} />} tone="green" active={tab === "APPROVED"} onClick={() => showTab("APPROVED")} />
         <KpiCard label="Rejected" value={kpi.rejected} sub="Decided this month" icon={<CalendarX2 size={18} />} tone="red" active={tab === "REJECTED"} onClick={() => showTab("REJECTED")} />
+        <KpiCard label="Cancelled" value={kpi.cancelled} sub="By employees this month" icon={<Ban size={18} />} tone="grey" active={tab === "CANCELLED"} onClick={() => showTab("CANCELLED")} />
       </div>
 
       <Card>
@@ -161,6 +188,7 @@ export default function LeaveRequestsPage() {
               { value: "PENDING", label: "Pending", count: counts.PENDING },
               { value: "APPROVED", label: "Approved", count: counts.APPROVED },
               { value: "REJECTED", label: "Rejected", count: counts.REJECTED },
+              { value: "CANCELLED", label: "Cancelled", count: counts.CANCELLED },
               { value: "ALL", label: "All requests", count: counts.ALL },
             ]}
           />
@@ -220,11 +248,15 @@ export default function LeaveRequestsPage() {
                   <SortTh label="From" sortKey="from" sort={sort} onSort={onSort} />
                   <Th>To</Th>
                   <SortTh label="Days" sortKey="days" sort={sort} onSort={onSort} />
-                  <Th>Half-day</Th>
-                  <Th>Reason</Th>
-                  <Th>Attachment</Th>
-                  <Th>Status</Th>
-                  <Th>Approver</Th>
+                  {full && (
+                    <>
+                      <Th>Half-day</Th>
+                      <Th>Reason</Th>
+                      <Th>Attachment</Th>
+                      <Th>Status</Th>
+                    </>
+                  )}
+                  <Th>{full ? "Decision" : "Cancelled by"}</Th>
                   <Th className="text-right">Actions</Th>
                 </tr>
               </thead>
@@ -247,39 +279,49 @@ export default function LeaveRequestsPage() {
                       <Td>{fmtDate(r.fromDate)}</Td>
                       <Td>{fmtDate(r.toDate)}</Td>
                       <Td className="font-medium">{r.days}</Td>
-                      <Td className={r.halfDay ? "" : "text-subtle"}>{fmtHalfDay(r.halfDay)}</Td>
+                      {full && (
+                        <>
+                          <Td className={r.halfDay ? "" : "text-subtle"}>{fmtHalfDay(r.halfDay)}</Td>
+                          <Td>
+                            <span className="block max-w-[220px] truncate text-muted" title={r.reason}>
+                              {r.reason}
+                            </span>
+                          </Td>
+                          <Td>
+                            {r.attachment ? (
+                              <button
+                                type="button"
+                                onClick={() => setTarget({ mode: "view", request: r })}
+                                title={r.attachment.fileName}
+                                className="inline-flex max-w-[160px] items-center gap-1.5 text-[13px] font-medium text-primary hover:underline"
+                              >
+                                <Paperclip size={14} className="shrink-0" />
+                                <span className="truncate">{r.attachment.fileName}</span>
+                              </button>
+                            ) : (
+                              <span className="text-subtle">–</span>
+                            )}
+                          </Td>
+                          <Td>
+                            <LeaveStatusBadge status={r.status} />
+                            {r.remark && !pending && (
+                              <span className="mt-0.5 block max-w-[180px] truncate text-[12px] text-muted" title={r.remark}>
+                                {r.remark}
+                              </span>
+                            )}
+                          </Td>
+                        </>
+                      )}
                       <Td>
-                        <span className="block max-w-[220px] truncate text-muted" title={r.reason}>
-                          {r.reason}
-                        </span>
-                      </Td>
-                      <Td>
-                        {r.attachment ? (
-                          <button
-                            type="button"
-                            onClick={() => setTarget({ mode: "view", request: r })}
-                            title={r.attachment.fileName}
-                            className="inline-flex max-w-[160px] items-center gap-1.5 text-[13px] font-medium text-primary hover:underline"
-                          >
-                            <Paperclip size={14} className="shrink-0" />
-                            <span className="truncate">{r.attachment.fileName}</span>
-                          </button>
-                        ) : (
-                          <span className="text-subtle">–</span>
-                        )}
-                      </Td>
-                      <Td>
-                        <LeaveStatusBadge status={r.status} />
-                        {r.remark && !pending && (
-                          <span className="mt-0.5 block max-w-[180px] truncate text-[12px] text-muted" title={r.remark}>
-                            {r.remark}
-                          </span>
-                        )}
-                      </Td>
-                      <Td>
-                        {r.approver ? (
+                        {r.status === "CANCELLED" ? (
                           <span>
-                            <span className="font-medium">{r.approver}</span>
+                            <span className="font-medium">{full ? "Cancelled by employee" : "Employee"}</span>
+                            <span className="block text-[12px] text-muted">{fmtDateTime(r.decidedAt)}</span>
+                            <span className="block text-[12px] text-muted">{r.approver ? `Was approved by ${approverText(r)}` : "Before a decision"}</span>
+                          </span>
+                        ) : r.approver ? (
+                          <span>
+                            <span className="font-medium">{approverText(r)}</span>
                             <span className="block text-[12px] text-muted">{fmtDateTime(r.decidedAt)}</span>
                           </span>
                         ) : pending ? (
@@ -313,8 +355,8 @@ export default function LeaveRequestsPage() {
                     <Td colSpan={14}>
                       <EmptyState
                         icon={<CalendarCheck2 size={28} />}
-                        title={tab === "PENDING" && !filtersActive ? "No pending leave requests" : "No leave requests match"}
-                        text={tab === "PENDING" && !filtersActive ? "New leave applications waiting for approval appear here." : "Try another tab, filter or search."}
+                        title={!filtersActive && tab === "PENDING" ? "No pending leave requests" : !filtersActive && tab === "CANCELLED" ? "No cancelled leave" : "No leave requests match"}
+                        text={!filtersActive && tab === "PENDING" ? "New leave applications waiting for approval appear here." : !filtersActive && tab === "CANCELLED" ? "Leave that employees cancel appears here." : "Try another tab, filter or search."}
                       />
                     </Td>
                   </tr>
@@ -328,8 +370,8 @@ export default function LeaveRequestsPage() {
 
       <LeaveRequestModal
         target={target}
-        onClose={() => setTarget(null)}
-        onMode={(mode) => setTarget((t) => (t ? { mode, request: t.request } : t))}
+        onClose={closeTarget}
+        onMode={(mode) => target && setTarget({ mode, request: target.request })}
         onConfirm={confirm}
         busy={busy}
       />
