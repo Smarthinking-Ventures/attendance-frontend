@@ -208,6 +208,8 @@ export interface Setting {
   defaultValue?: number | boolean | string;
   updatedAt?: string | null;
   updatedBy?: string | null;
+  /** A setting of the whole server that this organization can't change. */
+  locked?: boolean;
 }
 
 /* ---------- Phase 2 (BRD section 9) ---------- */

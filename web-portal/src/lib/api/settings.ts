@@ -38,6 +38,10 @@ export interface SettingDto<K extends SettingKey = SettingKey> {
   updated_by: { id: string; full_name: string } | null;
   /** null = never changed. */
   updated_at: IsoDateTime | null;
+  /** server = one value for every organization. Missing on older servers. */
+  scope?: "server" | "company";
+  /** Whether the caller may change it. Missing on older servers. */
+  editable?: boolean;
 }
 
 export type SettingsResponse = SettingDto[];

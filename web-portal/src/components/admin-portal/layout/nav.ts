@@ -37,6 +37,8 @@ export interface NavItem {
   label: string;
   icon: LucideIcon;
   roles?: Role[];
+  /** Only for the owner's organization, which manages the others. */
+  ownerOnly?: boolean;
 }
 
 export const NAV: { section: string; items: NavItem[] }[] = [
@@ -89,7 +91,7 @@ export const NAV: { section: string; items: NavItem[] }[] = [
       { href: "/reports", label: "Reports", icon: FileBarChart2 },
       { href: "/settings", label: "Settings", icon: Settings, roles: ["SUPER_ADMIN"] },
       { href: "/dev-otps", label: "Login OTPs", icon: KeyRound, roles: ["SUPER_ADMIN"] },
-      { href: "/companies", label: "Companies", icon: Building2, roles: ["SUPER_ADMIN"] },
+      { href: "/companies", label: "Organizations", icon: Building2, roles: ["SUPER_ADMIN"], ownerOnly: true },
       { href: "/audit-log", label: "Audit Log", icon: History, roles: ["SUPER_ADMIN"] },
     ],
   },

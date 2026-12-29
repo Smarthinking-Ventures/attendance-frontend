@@ -293,22 +293,29 @@ export function Avatar({ name, size = 40, uri }: { name: string; size?: number; 
   );
 }
 
-export function Logo({ tagline = 'Employee', size = 36 }: { tagline?: string; size?: number }) {
+/** `organization`: shown under the product name instead of the tagline. */
+export function Logo({ tagline = 'Employee', organization, size = 36 }: { tagline?: string; organization?: string; size?: number }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flexShrink: 1 }}>
       <View style={{ width: size, height: size, borderRadius: size * 0.28, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' }}>
         <Svg width={size * 0.56} height={size * 0.56} viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth={2.2} strokeLinecap="round" strokeLinejoin="round">
           <Path d="M12 21s-6.5-5.6-6.5-11A6.5 6.5 0 0 1 18.5 10c0 5.4-6.5 11-6.5 11Z" />
           <Path d="m9.5 10 1.8 1.8L14.8 8.3" />
         </Svg>
       </View>
-      <View>
+      <View style={{ flexShrink: 1 }}>
         <Txt size={16} weight="bold" style={{ letterSpacing: -0.2, lineHeight: 19 }}>
           WorkTrack
         </Txt>
-        <Txt size={10.5} weight="medium" color={colors.subtle} style={{ letterSpacing: 1.3, lineHeight: 13 }}>
-          {tagline.toUpperCase()}
-        </Txt>
+        {organization ? (
+          <Txt size={12} weight="medium" color={colors.muted} numberOfLines={1} style={{ lineHeight: 15 }}>
+            {organization}
+          </Txt>
+        ) : (
+          <Txt size={10.5} weight="medium" color={colors.subtle} style={{ letterSpacing: 1.3, lineHeight: 13 }}>
+            {tagline.toUpperCase()}
+          </Txt>
+        )}
       </View>
     </View>
   );

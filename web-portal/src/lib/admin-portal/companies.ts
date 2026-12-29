@@ -10,7 +10,7 @@ import type { Company } from "@/lib/types";
 
 import { adminApi as api } from "./session";
 
-type CompanyField = "code" | "name" | "employee_code" | "phone" | "email" | "full_name";
+type CompanyField = "code" | "name" | "employee_code" | "phone" | "email" | "full_name" | "password";
 
 /** A field the server rejected, so the form can show the message next to it. */
 export class CompanyFieldError extends Error {
@@ -43,7 +43,7 @@ export async function renameCompany(id: string, name: string): Promise<Company> 
 export const setCompanyActive = async (id: string, active: boolean): Promise<Company> =>
   fromCompany(await api.patch<CompanyDto>(`/companies/${id}`, { is_active: active }));
 
-const FIELDS: CompanyField[] = ["employee_code", "full_name", "phone", "email", "code", "name"];
+const FIELDS: CompanyField[] = ["employee_code", "full_name", "phone", "email", "password", "code", "name"];
 
 /**
  * CONFLICT names the clashing field in details.field (employee_code, phone, email); a taken company

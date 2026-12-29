@@ -322,6 +322,7 @@ export const fromSetting = (s: SettingDto): Setting => ({
   defaultValue: s.default,
   updatedAt: s.updated_at,
   updatedBy: s.updated_by?.full_name ?? null,
+  locked: s.scope === "server" && s.editable === false,
 });
 
 /* ====================== UI → API ====================== */
