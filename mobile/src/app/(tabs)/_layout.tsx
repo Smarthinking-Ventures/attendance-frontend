@@ -7,7 +7,9 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, fonts } from '@/constants/theme';
 import { useMe, useToday } from '@/lib/api/queries';
 import { removeOfflinePunches } from '@/lib/attendance/offline-cleanup';
+import { useLiveUpdates } from '@/lib/live/updates';
 import { usePingTracking } from '@/lib/location/ping-task';
+import { useNotificationEvents } from '@/lib/notifications/events';
 import { usePushRegistration } from '@/lib/notifications/push';
 import { useAuthStore } from '@/stores/auth-store';
 
@@ -25,6 +27,8 @@ function icon(Icon: LucideIcon) {
 /** Bottom tabs, as on the web portal's phone layout. */
 export default function TabsLayout() {
   usePushRegistration();
+  useNotificationEvents();
+  useLiveUpdates();
   useEffect(() => void removeOfflinePunches(), []);
   useMe();
   usePingTracking(useToday().data);

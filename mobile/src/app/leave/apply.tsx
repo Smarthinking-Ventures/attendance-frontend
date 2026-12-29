@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { router } from 'expo-router';
 import { CalendarDays, Paperclip, X } from 'lucide-react-native';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, View } from 'react-native';
 
 import { MonthCalendar } from '@/components/app/MonthCalendar';
@@ -10,13 +10,16 @@ import { StackHeader } from '@/components/app/StackHeader';
 import { BottomSheet, Button, Chip, ErrorText, FieldLabel, Input, Screen, SelectField, Txt } from '@/components/ui';
 import { colors, radius } from '@/constants/theme';
 import { useFormError } from '@/hooks/use-form-error';
-import { applyLeave, type UploadFile } from '@/lib/api/endpoints';
-import { errorMessage } from '@/lib/api/errors';
+import { applyLeave, getLeaveRequests } from '@/lib/api/endpoints';
+import { errorMessage, toApiError } from '@/lib/api/errors';
 import { keys, useHolidays, useLeaveBalances, useLeaveTypes, useMe } from '@/lib/api/queries';
+import { type Attachment, MAX_ATTACHMENT_BYTES, prepareAttachment } from '@/lib/files/attachment';
 import { addDays, fmtDate, fmtLongDate, fmtWeekday, fromYmd, todayYmd } from '@/lib/format';
 
+/** How far ahead leave can be asked for. */
+const MAX_AHEAD_DAYS = 365;
+
 type Half = 'FULL' | 'FIRST_HALF' | 'SECOND_HALF';
-const MAX_BYTES = 4 * 1024 * 1024;
 
 /** Working days in a range, leaving out week offs and holidays, as the server counts them. */
 function countDays(from: string, to: string, isOff: (d: string) => boolean) {
@@ -29,10 +32,10 @@ function countDays(from: string, to: string, isOff: (d: string) => boolean) {
 export default function ApplyLeaveScreen() {
   const qc = useQueryClient();
   const typesQ = useLeaveTypes();
-  const balances = useLeaveBalances(new Date().getFullYear()).data ?? [];
   const weekOffs = useMe().data?.shift?.week_off_days ?? [];
-  const minDate = addDays(todayYmd(), -30);
-  const holidayList = useHolidays(minDate, addDays(minDate, 366)).data;
+  const today = todayYmd();
+  const maxDate = addDays(today, MAX_AHEAD_DAYS);
+  const holidayList = useHolidays(today, maxDate).data;
   const holidays = new Map((holidayList ?? []).map((h) => [h.date, h.name]));
   const isOff = (d: string) => holidays.has(d) || weekOffs.includes(fromYmd(d).getDay());
   const types = typesQ.data ?? [];
@@ -41,13 +44,20 @@ export default function ApplyLeaveScreen() {
   const [to, setTo] = useState<string | null>(null);
   const [half, setHalf] = useState<Half>('FULL');
   const [reason, setReason] = useState('');
-  const [file, setFile] = useState<(UploadFile & { size?: number }) | null>(null);
+  const [file, setFile] = useState<Attachment | null>(null);
+  const [preparing, setPreparing] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [month, setMonth] = useState(todayYmd().slice(0, 7));
+  const [month, setMonth] = useState(today.slice(0, 7));
   const [error, setError] = useFormError([typeId, from, to, half, reason, file?.uri]);
   const [busy, setBusy] = useState(false);
+  /** An earlier try got no answer: the server may have saved it all the same. */
+  const unanswered = useRef(false);
 
   const type = types.find((t) => t.id === typeId) ?? types[0];
+  // Every year has its own balance: January leave asked for in December uses the new one.
+  const year = Number((from ?? today).slice(0, 4));
+  const balances = useLeaveBalances(year).data ?? [];
+  const oneYear = !to || Number(to.slice(0, 4)) === year;
   const balance = balances.find((b) => b.leave_type.id === type?.id);
   const single = !!from && (!to || to === from);
   const isHalf = single && half !== 'FULL' && !!type?.allow_half_day;
@@ -62,38 +72,59 @@ export default function ApplyLeaveScreen() {
   }
 
   async function attach() {
-    const res = await DocumentPicker.getDocumentAsync({ type: ['image/jpeg', 'image/png', 'application/pdf'], copyToCacheDirectory: true });
+    const res = await DocumentPicker.getDocumentAsync({ type: ['image/*', 'application/pdf'], copyToCacheDirectory: true });
     if (res.canceled) return;
-    const a = res.assets[0];
-    if (a.size && a.size > MAX_BYTES) return setError('The file is larger than 4 MB. Pick a smaller photo or PDF.');
     setError(null);
-    setFile({ uri: a.uri, name: a.name, type: a.mimeType ?? 'application/octet-stream', size: a.size });
+    setPreparing(true);
+    try {
+      const ready = await prepareAttachment(res.assets[0]);
+      if (ready.size > MAX_ATTACHMENT_BYTES) return setError('The file is larger than 4 MB. Pick a smaller photo or PDF.');
+      setFile(ready);
+    } catch {
+      setError('This photo could not be read. Pick another photo or a PDF.');
+    } finally {
+      setPreparing(false);
+    }
+  }
+
+  function finish() {
+    void qc.invalidateQueries({ queryKey: keys.leaveRequests });
+    void qc.invalidateQueries({ queryKey: ['leave-balances'] });
+    router.back();
   }
 
   async function submit() {
     if (!type) return setError('Pick a leave type.');
     if (!from) return setError('Pick the dates of your leave.');
     if (days === 0) return setError('These dates are all week offs or holidays. Pick working days.');
-    if (balance && type.yearly_quota > 0 && days > balance.balance) return setError(`You have ${balance.balance} ${type.name.toLowerCase()} days left.`);
+    // Leave over New Year uses two balances: the server checks those on approval.
+    if (balance && oneYear && type.yearly_quota > 0 && days > balance.balance) return setError(`You have ${balance.balance} ${type.name.toLowerCase()} days left in ${year}.`);
     if (!reason.trim()) return setError('Add a short reason.');
     if (needsFile && !file) return setError(`Attach a document for ${type.name.toLowerCase()} longer than ${type.requires_attachment_after_days} days.`);
     setError(null);
     setBusy(true);
+    const request = {
+      leave_type_id: type.id,
+      from_date: from,
+      to_date: isHalf ? from : (to ?? from),
+      is_half_day: isHalf,
+      half_day_part: isHalf ? (half as 'FIRST_HALF' | 'SECOND_HALF') : undefined,
+      reason: reason.trim(),
+    };
     try {
-      await applyLeave({
-        leave_type_id: type.id,
-        from_date: from,
-        to_date: isHalf ? from : (to ?? from),
-        is_half_day: isHalf,
-        half_day_part: isHalf ? (half as 'FIRST_HALF' | 'SECOND_HALF') : undefined,
-        reason: reason.trim(),
-        attachment: file,
-      });
-      void qc.invalidateQueries({ queryKey: keys.leaveRequests });
-      void qc.invalidateQueries({ queryKey: ['leave-balances'] });
-      router.back();
+      await applyLeave({ ...request, attachment: file });
+      finish();
     } catch (e) {
-      setError(errorMessage(e));
+      const err = toApiError(e);
+      if (err.code === 'NETWORK_ERROR') unanswered.current = true;
+      // The answer got lost, or the second try is refused because of the first: look whether the request is there.
+      if (unanswered.current && (err.code === 'NETWORK_ERROR' || err.code === 'CONFLICT')) {
+        const saved = (await getLeaveRequests().catch(() => [])).some(
+          (r) => r.status === 'PENDING' && r.leave_type.id === request.leave_type_id && r.from_date === request.from_date && r.to_date === request.to_date && r.reason === request.reason,
+        );
+        if (saved) return finish();
+      }
+      setError(errorMessage(err));
       setBusy(false);
     }
   }
@@ -116,7 +147,7 @@ export default function ApplyLeaveScreen() {
       )}
       {balance && type && type.yearly_quota > 0 && (
         <Txt size={12.5} color={colors.muted} style={{ marginTop: 8 }}>
-          {balance.balance} of {balance.opening + balance.credited + balance.adjusted} days left this year
+          {balance.balance} of {balance.opening + balance.credited + balance.adjusted} days left in {year}
         </Txt>
       )}
 
@@ -153,7 +184,7 @@ export default function ApplyLeaveScreen() {
       <FieldLabel>Reason</FieldLabel>
       <Input value={reason} onChangeText={setReason} placeholder="For example: family function" multiline maxLength={2000} />
 
-      <FieldLabel hint={needsFile ? 'Required' : 'Optional · photo or PDF, up to 4 MB'}>Attachment</FieldLabel>
+      <FieldLabel hint={needsFile ? 'Required' : 'Optional · photo or PDF'}>Attachment</FieldLabel>
       {file ? (
         <View style={styles.file}>
           <Paperclip size={17} color={colors.primary} />
@@ -165,11 +196,11 @@ export default function ApplyLeaveScreen() {
           </Pressable>
         </View>
       ) : (
-        <Button title="Attach a photo or PDF" variant="secondary" icon={<Paperclip size={17} color={colors.ink} />} onPress={() => void attach()} />
+        <Button title="Attach a photo or PDF" variant="secondary" icon={<Paperclip size={17} color={colors.ink} />} onPress={() => void attach()} loading={preparing} />
       )}
 
       <ErrorText>{error}</ErrorText>
-      <Button title="Submit request" size="lg" onPress={() => void submit()} loading={busy} disabled={!types.length} style={{ marginTop: 24 }} />
+      <Button title="Submit request" size="lg" onPress={() => void submit()} loading={busy} disabled={!types.length || preparing} style={{ marginTop: 24 }} />
 
       <BottomSheet
         open={picking}
@@ -180,10 +211,13 @@ export default function ApplyLeaveScreen() {
         <MonthCalendar
           month={month}
           onMonthChange={setMonth}
-          minMonth={minDate.slice(0, 7)}
-          today={todayYmd()}
+          months={2}
+          startDate={today}
+          minMonth={today.slice(0, 7)}
+          maxMonth={maxDate.slice(0, 7)}
+          today={today}
           selected={{ from, to }}
-          isDisabled={(d) => d < minDate}
+          isDisabled={(d) => d > maxDate}
           mutedOf={isOff}
           onPress={pick}
         />

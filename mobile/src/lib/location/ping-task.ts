@@ -10,6 +10,7 @@ import { AppState, Platform } from 'react-native';
 import { batteryPct } from '@/lib/device/battery';
 import { isDevSimulator } from '@/lib/device/integrity';
 import { clearPingQueue, flushPings, queuePings } from '@/lib/location/ping-queue';
+import { CHECK_MS, clearWatch, nextStep, readWatch, saveWatchState, setWatch, watchOf, whereIs } from '@/lib/location/site-watch';
 import { DEFAULT_CHANNEL_ID } from '@/lib/notifications/push';
 import { useAuthStore } from '@/stores/auth-store';
 import type { Ping, Today } from '@/types/api';
@@ -23,6 +24,7 @@ import type { Ping, Today } from '@/types/api';
  *   swiped away.
  * - A backup system task (WorkManager on Android, BGTaskScheduler on iOS) runs about every 15 minutes, also after the
  *   phone restarts. It sends a ping if the location task has gone quiet and tries to restart it.
+ * Between pings the location task also checks every 2 minutes whether the employee left the site (site-watch.ts).
  * Every ping goes into a queue on the phone first, so pings taken without network are sent once it is back.
  *
  * This module must be imported at startup (src/app/_layout.tsx) so both tasks exist when the OS wakes the app.
@@ -34,6 +36,8 @@ const LAST_KEY = 'ping.last_at';
 const INTERVAL_KEY = 'ping.interval_min';
 /** Set while checked in, so the backup task knows whether to ping after a restart. */
 const ACTIVE_KEY = 'ping.active';
+/** The timing the location task was started with. */
+const OPTIONS_KEY = 'ping.options';
 const REMIND_KEY = 'ping.off_reminded_at';
 /** The "Turn on location" notification; replaced, never stacked. */
 const OFF_NOTICE = 'location-off';
@@ -86,7 +90,7 @@ export async function checkLocationOff() {
   await remindLocationOff();
   if (Date.now() - (await lastAt()) >= (await intervalMs()) - 30_000) {
     // Off in the phone or not allowed for the app: no usable position either way.
-    await record({ is_mocked: false, location_enabled: false, captured_at: new Date().toISOString() });
+    await record([{ is_mocked: false, location_enabled: false, captured_at: new Date().toISOString() }]);
   }
 }
 
@@ -95,6 +99,7 @@ async function stop() {
   // Forget the last ping so the next check-in (or the next person on this phone) pings straight away.
   await SecureStore.deleteItemAsync(LAST_KEY).catch(() => undefined);
   await SecureStore.deleteItemAsync(ACTIVE_KEY).catch(() => undefined);
+  clearWatch();
   try {
     if (await Location.hasStartedLocationUpdatesAsync(PING_TASK)) await Location.stopLocationUpdatesAsync(PING_TASK);
   } catch {
@@ -107,10 +112,11 @@ async function stop() {
   }
 }
 
-/** Queue one ping and send everything queued. Woken in the background, the session is loaded first. */
-async function record(ping: Ping) {
+/** Queue pings (oldest first) and send everything queued. Woken in the background, the session is loaded first. */
+async function record(pings: Ping[]) {
   await SecureStore.setItemAsync(LAST_KEY, String(Date.now()));
-  await queuePings([{ ...ping, battery_pct: ping.battery_pct ?? (await batteryPct()) }]);
+  const battery = await batteryPct();
+  await queuePings(pings.map((p) => ({ ...p, battery_pct: p.battery_pct ?? battery })));
   await useAuthStore.getState().hydrate();
   if (!useAuthStore.getState().accessToken) return stop();
   const res = await flushPings();
@@ -129,12 +135,52 @@ const fromFix = (loc: Location.LocationObject): Ping => ({
   captured_at: new Date(loc.timestamp).toISOString(),
 });
 
+/** An exact position, to be sure that someone is outside. Null when the phone can't get one in time. */
+const exactFix = () =>
+  Promise.race([
+    Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High }).catch(() => null),
+    new Promise<null>((done) => setTimeout(() => done(null), 20_000)),
+  ]);
+
+let checkedAt = 0;
+let busySince = 0;
+
+/** One position from the phone: sent when a ping is due, or when it shows that the employee left the site or came back. */
+async function handleFix(fix: Location.LocationObject, force = false) {
+  // One at a time; a check that hangs does not stop the next ones for good.
+  if (Date.now() - busySince < 60_000) return;
+  const started = (busySince = Date.now());
+  try {
+    // The OS may deliver locations more often than asked (iOS ignores timeInterval): keep to the intervals.
+    const due = force || started - (await lastAt()) >= (await intervalMs()) - 30_000;
+    if (!due && started - checkedAt < CHECK_MS - 30_000) return;
+    checkedAt = started;
+    const saved = await readWatch();
+    if (!saved) {
+      if (due) await record([fromFix(fix)]);
+      return;
+    }
+    const { watch, state } = saved;
+    let loc = fix;
+    let where = whereIs(loc, watch, fromFix(loc).is_mocked);
+    if (where === 'maybe-out' && (due || !state.reported)) {
+      const exact = await exactFix();
+      if (exact) {
+        loc = exact;
+        where = whereIs(loc, watch, fromFix(loc).is_mocked);
+      }
+    }
+    const step = nextStep(state, fromFix(loc), where, watch.toleranceMin, due);
+    await saveWatchState(watch.key, step.state);
+    if (step.send.length) await record(step.send);
+  } finally {
+    if (busySince === started) busySince = 0;
+  }
+}
+
 TaskManager.defineTask<{ locations: Location.LocationObject[] }>(PING_TASK, async ({ data, error }) => {
   if (error || !data?.locations?.length) return;
-  const loc = data.locations[data.locations.length - 1];
-  // The OS may deliver locations more often than asked (iOS ignores timeInterval): keep to the interval.
-  if (Date.now() - (await lastAt()) < (await intervalMs()) - 30_000) return;
-  await record(fromFix(loc)).catch(() => undefined);
+  await handleFix(data.locations[data.locations.length - 1]).catch(() => undefined);
 });
 
 /** Backup: runs every ~15 min while checked in, even after the app was closed or the phone restarted. */
@@ -150,7 +196,7 @@ TaskManager.defineTask(HEARTBEAT_TASK, async () => {
       const fix =
         (await Location.getLastKnownPositionAsync({ maxAge: interval }).catch(() => null)) ??
         (await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced }).catch(() => null));
-      if (fix) await record(fromFix(fix));
+      if (fix) await handleFix(fix, true);
       // Bring the regular updates back. Android may refuse while the app is in the background; the next app
       // open restarts them then.
       if (await SecureStore.getItemAsync(ACTIVE_KEY)) await startUpdates(interval / 60_000).catch(() => undefined);
@@ -164,20 +210,28 @@ TaskManager.defineTask(HEARTBEAT_TASK, async () => {
 });
 
 async function startUpdates(intervalMin: number) {
-  if (await Location.hasStartedLocationUpdatesAsync(PING_TASK)) return;
+  const watching = !!(await readWatch());
+  const everyMs = watching ? Math.min(CHECK_MS, intervalMin * 60_000) : intervalMin * 60_000;
+  const options = `${intervalMin}:${everyMs}`;
+  if (await Location.hasStartedLocationUpdatesAsync(PING_TASK)) {
+    // Running with other timing (settings changed, or started by an older version): start again, which Android
+    // only allows with the app open.
+    if ((await SecureStore.getItemAsync(OPTIONS_KEY)) === options || AppState.currentState !== 'active') return;
+  }
   await Location.startLocationUpdatesAsync(PING_TASK, {
     accuracy: Location.Accuracy.Balanced,
-    timeInterval: intervalMin * 60_000,
+    timeInterval: everyMs,
     distanceInterval: 0,
     pausesUpdatesAutomatically: false,
     showsBackgroundLocationIndicator: true,
     foregroundService: {
       notificationTitle: 'You are checked in',
-      notificationBody: `Your location is recorded every ${intervalMin} minutes until you check out, also without internet.`,
+      notificationBody: `Your location is recorded every ${intervalMin} minutes${watching ? ', and when you leave the site,' : ''} until you check out, also without internet.`,
       notificationColor: '#2864C5',
       killServiceOnDestroy: false,
     },
   });
+  await SecureStore.setItemAsync(OPTIONS_KEY, options);
 }
 
 let askedBackground = false;
@@ -208,11 +262,13 @@ export function usePingTracking(today: Today | undefined) {
   const checkedIn = today?.state === 'CHECKED_IN';
   const interval = today?.limits.ping_interval_min ?? 3;
   const loaded = !!today;
+  // As text, so a refresh of today with the same site and settings changes nothing here.
+  const watch = JSON.stringify(watchOf(today));
   useEffect(() => {
     if (!loaded) return;
-    (checkedIn ? start(interval) : stop()).catch((e) => console.warn('Location ping setup failed', e));
+    (checkedIn ? setWatch(JSON.parse(watch)).then(() => start(interval)) : stop()).catch((e) => console.warn('Location ping setup failed', e));
     void flushPings().catch(() => undefined);
-  }, [loaded, checkedIn, interval]);
+  }, [loaded, checkedIn, interval, watch]);
   // Back to the front: restart a stopped service and send what was queued. While the app is alive (open or in the
   // background), check every 30 s whether location was turned off.
   useEffect(() => {

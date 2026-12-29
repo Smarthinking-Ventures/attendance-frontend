@@ -72,7 +72,7 @@ export default function LocationPermissionScreen() {
           </Card>
         ) : (
           <View style={{ width: '100%', gap: 10, marginTop: 28 }}>
-            <Point icon={<MapPin size={17} color={colors.primary} />} text="Your check-in counts only inside an assigned site." />
+            <Point icon={<MapPin size={17} color={colors.primary} />} text="Your check-in counts only inside an assigned site. If you leave it while checked in, you and your admin are told." />
             <Point icon={<ShieldCheck size={17} color={colors.primary} />} text="Location is read at check-in and check-out, and every few minutes while you are checked in (also without internet). Never after you check out." />
             <Point icon={<CircleCheck size={17} color={colors.primary} />} text="A selfie is taken at every punch to confirm it is you." />
             {!consented && (

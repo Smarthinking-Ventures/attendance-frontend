@@ -15,7 +15,7 @@ import { keys, useTravelSites } from '@/lib/api/queries';
 import { addDays, fmtLongDate, todayYmd } from '@/lib/format';
 
 /** How far ahead a visit can be asked for. */
-const MAX_AHEAD_DAYS = 31;
+const MAX_AHEAD_DAYS = 365;
 
 /**
  * Travel request: the admin sends the employee to another site. The employee picks the site, the day and why; their
@@ -26,6 +26,7 @@ export default function NewTravelScreen() {
   const sites = useTravelSites();
   const today = todayYmd();
   const tomorrow = addDays(today, 1);
+  const maxDate = addDays(today, MAX_AHEAD_DAYS);
   const [siteId, setSiteId] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [date, setDate] = useState(today);
@@ -72,7 +73,7 @@ export default function NewTravelScreen() {
       )}
       {sites.isPending ? (
         <ActivityIndicator color={colors.primary} style={{ marginVertical: 16 }} />
-      ) : sites.isError ? (
+      ) : sites.isError && !sites.data ? (
         <Txt size={13} color={colors.danger}>Couldn&apos;t load the sites. Check the internet and try again.</Txt>
       ) : list.length === 0 ? (
         <View style={styles.empty}>
@@ -118,10 +119,13 @@ export default function NewTravelScreen() {
         <MonthCalendar
           month={month}
           onMonthChange={setMonth}
+          months={2}
+          startDate={today}
           minMonth={today.slice(0, 7)}
+          maxMonth={maxDate.slice(0, 7)}
           today={today}
           selected={{ from: date, to: null }}
-          isDisabled={(d) => d < today || d > addDays(today, MAX_AHEAD_DAYS)}
+          isDisabled={(d) => d > maxDate}
           onPress={setDate}
         />
       </BottomSheet>

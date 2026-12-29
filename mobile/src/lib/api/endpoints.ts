@@ -28,9 +28,10 @@ import type {
   TravelSite,
   IssueCategory,
   IssueReport,
+  IssueTicket,
 } from '@/types/api';
 
-import { api } from './client';
+import { api, change } from './client';
 
 /** A file picked on the phone, sent as one multipart part. */
 export type UploadFile = { uri: string; name: string; type: string };
@@ -58,7 +59,7 @@ export async function verifyOtp(phone: string, otp: string) {
 }
 
 export const logout = (refreshToken: string) => api.post('/auth/logout', { refresh_token: refreshToken });
-export const acceptConsent = () => data<{ policy_version: string; accepted_at: string }>(api.post('/auth/consent'));
+export const acceptConsent = () => data<{ policy_version: string; accepted_at: string }>(change('/auth/consent'));
 export const getMe = () => data<Me>(api.get('/auth/me'));
 
 /* ------------------------------------------------------------ attendance -- */
@@ -75,7 +76,8 @@ export function punch(type: PunchType, fix: PunchFix, selfie: UploadFile) {
   const form = new FormData();
   for (const [k, v] of Object.entries(fix)) if (v !== undefined) form.append(k, String(v));
   appendFile(form, 'selfie', selfie);
-  return data<PunchResult>(api.post(PUNCH_PATH[type], form, multipart));
+  // The screen sends it again itself, with a new position: the server refuses old ones.
+  return data<PunchResult>(api.post(PUNCH_PATH[type], form, { ...multipart, timeout: 30_000 }));
 }
 
 export const sendClientEvent = (body: { event: ClientEvent; attempt_type: 'CHECK_IN' | 'CHECK_OUT'; device_time: string; details?: Record<string, unknown> }) =>
@@ -110,14 +112,14 @@ export function applyLeave(body: {
   attachment?: UploadFile | null;
 }) {
   const { attachment, ...fields } = body;
-  if (!attachment) return data<LeaveRequest>(api.post('/me/leave-requests', fields));
+  if (!attachment) return data<LeaveRequest>(change('/me/leave-requests', fields));
   const form = new FormData();
   for (const [k, v] of Object.entries(fields)) if (v !== undefined) form.append(k, String(v));
   appendFile(form, 'attachment', attachment);
-  return data<LeaveRequest>(api.post('/me/leave-requests', form, multipart));
+  return data<LeaveRequest>(change('/me/leave-requests', form, { same: { ...fields, file: attachment.uri }, config: multipart }));
 }
 
-export const cancelLeave = (id: string) => data<LeaveRequest>(api.post(`/me/leave-requests/${id}/cancel`));
+export const cancelLeave = (id: string) => data<LeaveRequest>(change(`/me/leave-requests/${id}/cancel`));
 
 /* -------------------------------------------------------- regularization -- */
 
@@ -129,7 +131,7 @@ export const createRegularization = (body: {
   requested_check_out?: string;
   site_id: string;
   reason: string;
-}) => data<Regularization>(api.post('/me/regularizations', body));
+}) => data<Regularization>(change('/me/regularizations', body));
 
 /* ---------------------------------------------------------------- travel -- */
 
@@ -137,14 +139,18 @@ export const getTravelRequests = () => page<TravelRequest>(api.get('/me/travel-r
 /** Today's approved trip, or null. */
 export const getMyIssues = () => page<IssueReport>(api.get('/me/issues', { params: { limit: 50 } }));
 export const createIssue = (body: { category: IssueCategory; description: string; platform?: string; device_model?: string; os_version?: string; app_version?: string }) =>
-  data<IssueReport>(api.post('/me/issues', body));
+  data<IssueReport>(change('/me/issues', body));
+export const getIssueTicket = (id: string) => data<IssueTicket>(api.get(`/me/issues/${id}`));
+/** Writes on a ticket; `reopen` also opens a resolved one again. */
+export const sendIssueMessage = (id: string, message: string, reopen: boolean) =>
+  data<IssueTicket>(change(`/me/issues/${id}/messages`, { message, ...(reopen && { reopen }) }));
 export const getTravelSites = () => data<TravelSite[]>(api.get('/me/travel/sites'));
 export const getTravelToday = () => data<TravelRequest | null>(api.get('/me/travel/today'));
 export const createTravelRequest = (body: { start_date: string; end_date: string; purpose: string; destinations: NewTravelDestination[] }) =>
-  data<TravelRequest>(api.post('/me/travel-requests', body));
-export const cancelTravelRequest = (id: string) => data<TravelRequest>(api.post(`/me/travel-requests/${id}/cancel`));
+  data<TravelRequest>(change('/me/travel-requests', body));
+export const cancelTravelRequest = (id: string) => data<TravelRequest>(change(`/me/travel-requests/${id}/cancel`));
 
 /* --------------------------------------------------------- notifications -- */
 
 export const getNotifications = () => api.get<NoticePage>('/me/notifications', { params: { limit: 50 } }).then((r) => r.data);
-export const markNotificationRead = (id: string) => api.post(`/me/notifications/${id}/read`);
+export const markNotificationRead = (id: string) => change(`/me/notifications/${id}/read`);

@@ -5,13 +5,16 @@ import { ActivityIndicator, Image, Pressable, RefreshControl, StyleSheet, View }
 
 import { AppHeader } from '@/components/app/AppHeader';
 import { MonthCalendar } from '@/components/app/MonthCalendar';
+import { PhotoViewer } from '@/components/app/PhotoViewer';
 import { Badge, BottomSheet, Button, Card, CardHeader, EmptyState, Grid2, PageTitle, Row, Screen, StatusBadge, Txt } from '@/components/ui';
 import { punchTitles } from '@/constants/labels';
 import { colors, radius, statusColors, statusLabels } from '@/constants/theme';
+import { useNow } from '@/hooks/use-now';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { errorMessage } from '@/lib/api/errors';
-import { useDay, useMe, useMonth, useSignedUrl } from '@/lib/api/queries';
-import { addDays, fmtDate, fmtLongDate, fmtMinutes, fmtTime, fmtWeekday, fromYmd, todayYmd } from '@/lib/format';
+import { useDay, useMe, useMonth, useSignedUrl, useToday } from '@/lib/api/queries';
+import { monthHours, workedToday } from '@/lib/attendance/hours';
+import { addDays, fmtDate, fmtLongDate, fmtMinutes, fmtTime, fmtTotal, fmtWeekday, fromYmd, lateDays, fmtMonth, todayYmd } from '@/lib/format';
 import type { AttendanceStatus, DayPunch, MonthDay, MonthSummary } from '@/types/api';
 
 const SUMMARY: { key: keyof MonthSummary; status: AttendanceStatus }[] = [
@@ -55,6 +58,9 @@ export default function AttendanceScreen() {
   const days = useMemo(() => q.data?.days ?? [], [q.data]);
   const byDate = useMemo(() => new Map(days.map((d) => [d.date, d])), [days]);
   const summary = q.data?.summary;
+  const todayQ = useToday();
+  const now = useNow(15_000);
+  const hours = q.data && monthHours(q.data, todayQ.data, workedToday(todayQ.data, todayQ.dataUpdatedAt, now));
   const list = [...days].reverse();
 
   return (
@@ -89,7 +95,7 @@ export default function AttendanceScreen() {
 
       {/* HIS-03 summary */}
       <View style={{ marginTop: 16 }}>
-        {q.isError ? (
+        {q.isError && q.data === undefined ? (
           <Card style={{ alignItems: 'center', gap: 10 }}>
             <Txt size={13.5} color={colors.muted} style={{ textAlign: 'center' }}>
               {errorMessage(q.error)}
@@ -98,6 +104,17 @@ export default function AttendanceScreen() {
           </Card>
         ) : (
           <Grid2 gap={10}>
+            <View style={[styles.stat, { flexBasis: '100%', backgroundColor: colors.primarySoft, borderColor: '#CFDDF3' }]}>
+              <Txt size={12} weight="medium" color={colors.primary}>
+                Total hours in {fmtMonth(month)}
+              </Txt>
+              <Txt size={26} weight="semibold" color={colors.primary} style={{ marginTop: 2 }}>
+                {hours ? fmtTotal(hours.minutes) : '–'}
+              </Txt>
+              <Txt size={12} color={colors.muted} style={{ marginTop: 2 }}>
+                {hours ? `${hours.days} day${hours.days === 1 ? '' : 's'} worked · breaks not included` : 'Loading…'}
+              </Txt>
+            </View>
             {SUMMARY.map((s) => (
               <View key={s.key} style={styles.stat}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -107,18 +124,10 @@ export default function AttendanceScreen() {
                   </Txt>
                 </View>
                 <Txt size={22} weight="semibold" style={{ marginTop: 2 }}>
-                  {summary ? summary[s.key] : '–'}
+                  {summary ? (s.key === 'late' ? lateDays(days) : summary[s.key]) : '–'}
                 </Txt>
               </View>
             ))}
-            <View style={[styles.stat, { backgroundColor: colors.primarySoft, borderColor: '#CFDDF3' }]}>
-              <Txt size={12} weight="medium" color={colors.primary}>
-                Total hours
-              </Txt>
-              <Txt size={22} weight="semibold" color={colors.primary} style={{ marginTop: 2 }}>
-                {summary ? fmtMinutes(summary.total_minutes) : '–'}
-              </Txt>
-            </View>
           </Grid2>
         )}
       </View>
@@ -155,7 +164,7 @@ function DayRow({ day: d, last, onPress }: { day: MonthDay; last: boolean; onPre
         {d.check_in_at && (
           <Txt size={12} color={colors.muted}>
             {fmtTime(d.check_in_at)} – {fmtTime(d.check_out_at)}
-            {d.status === 'LATE' ? ` · late ${fmtMinutes(d.late_minutes)}` : ''}
+            {d.late_minutes > 0 ? ` · late ${fmtMinutes(d.late_minutes)}` : ''}
           </Txt>
         )}
       </View>
@@ -178,7 +187,7 @@ function DaySheet({ date, onClose }: { date: string | null; onClose: () => void 
     <BottomSheet open={!!date} onClose={onClose} title={date ? fmtLongDate(date) : ''}>
       {q.isLoading ? (
         <ActivityIndicator color={colors.primary} style={{ paddingVertical: 32 }} />
-      ) : q.isError ? (
+      ) : q.isError && q.data === undefined ? (
         <Txt size={13.5} color={colors.muted} style={{ textAlign: 'center', paddingVertical: 32 }}>
           {errorMessage(q.error)}
         </Txt>
@@ -205,6 +214,9 @@ function DaySheet({ date, onClose }: { date: string | null; onClose: () => void 
             {d.check_out_site && d.check_out_site.id !== d.check_in_site?.id && <Row label="Check-out site" value={d.check_out_site.name} />}
             <Row label="Shift" value={d.shift?.name ?? '–'} />
             <Row label="Break" value={fmtMinutes(d.break_minutes)} />
+            {d.breaks?.map((b, i) => (
+              <Row key={b.start_at} label={`Break ${i + 1}`} value={`${fmtTime(b.start_at)} – ${b.end_at ? fmtTime(b.end_at) : 'now'}${b.minutes ? ` · ${fmtMinutes(b.minutes)}` : ''}`} />
+            ))}
             {d.early_exit_minutes > 0 && <Row label="Left early" value={`${d.early_exit_minutes} min`} />}
             <Row label="Remarks" value={d.remarks || (d.is_auto_checkout ? 'Closed automatically after shift end' : '–')} last />
           </View>
@@ -237,10 +249,18 @@ function DaySheet({ date, onClose }: { date: string | null; onClose: () => void 
 
 function PunchRow({ punch: p, last }: { punch: DayPunch; last: boolean }) {
   const selfie = useSignedUrl(p.selfie_key).data;
+  const [open, setOpen] = useState(false);
   const tag = p.is_offline ? 'Offline' : SOURCE[p.source];
   return (
     <View style={[styles.punch, !last && styles.line]}>
-      {selfie ? <Image source={{ uri: selfie }} style={styles.thumb} /> : <View style={[styles.thumb, { backgroundColor: colors.porcelain }]} />}
+      {selfie ? (
+        <Pressable onPress={() => setOpen(true)} hitSlop={8} accessibilityRole="button" accessibilityLabel={`${punchTitles[p.punch_type]} photo`}>
+          <Image source={{ uri: selfie }} style={styles.thumb} />
+        </Pressable>
+      ) : (
+        <View style={[styles.thumb, { backgroundColor: colors.porcelain }]} />
+      )}
+      <PhotoViewer photoKey={open ? p.selfie_key : null} title={`${punchTitles[p.punch_type]}, ${fmtTime(p.server_time)}`} onClose={() => setOpen(false)} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Txt size={13.5} weight="semibold">
           {punchTitles[p.punch_type]}
