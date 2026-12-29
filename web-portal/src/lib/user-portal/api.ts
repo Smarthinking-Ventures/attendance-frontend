@@ -39,6 +39,9 @@ export const getMonth = (month: string) => employeeApi.get<MonthAttendanceRespon
 /** GET /me/attendance/:date: one day with its punches. NOT_FOUND when there's no record. */
 export const getDay = (date: string) => employeeApi.get<DayDetailResponse>(`/me/attendance/${date}`);
 
+/** The name of the employee's organization (GET /companies/current). */
+export const getOrganization = () => employeeApi.get<{ id: string; name: string }>("/companies/current");
+
 /** GET /me/profile */
 export const getProfile = () => employeeApi.get<ProfileResponse>("/me/profile");
 

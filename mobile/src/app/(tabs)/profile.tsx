@@ -104,6 +104,7 @@ export default function ProfileScreen() {
       </Card>
 
       <Section title="Work" icon={<Briefcase size={18} color={colors.primary} />}>
+        {me?.organization && <Row icon={<Building2 size={17} color={colors.subtle} />} label="Organization" value={me.organization.name} />}
         <Row icon={<Building2 size={17} color={colors.subtle} />} label="Department" value={p.department?.name ?? '–'} />
         <Row icon={<UserRound size={17} color={colors.subtle} />} label="Manager" value={p.manager?.full_name ?? '–'} />
         <Row icon={<Briefcase size={17} color={colors.subtle} />} label="Joined" value={p.date_of_joining ? `${fmtDate(p.date_of_joining.slice(0, 10))} ${p.date_of_joining.slice(0, 4)}` : '–'} last />

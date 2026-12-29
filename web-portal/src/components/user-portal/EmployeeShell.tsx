@@ -7,10 +7,14 @@ import { useEffect, type ReactNode } from "react";
 import { Bell, CalendarDays, Clock3, LayoutDashboard, LogOut, UserRound } from "lucide-react";
 
 import { Logo } from "@/components/shared/layout/Logo";
+import { OrganizationName } from "@/components/shared/layout/OrganizationName";
 import { Avatar } from "@/components/shared/ui";
 import { cn } from "@/lib/cn";
+import { getOrganization } from "@/lib/user-portal/api";
 import { logoutEmployee } from "@/lib/user-portal/auth";
 import { sessionStore, useHydrated } from "@/lib/user-portal/store";
+
+import { useAsync } from "@/lib/user-portal/use-async";
 
 import { useNow } from "./ui";
 
@@ -39,6 +43,9 @@ export function EmployeeShell({ children }: { children: ReactNode }) {
   // In-shift location pings while any employee page is open (PING-01).
   usePings(hydrated && !!session && session.deviceStatus === "APPROVED");
 
+  const signedIn = hydrated && session?.deviceStatus === "APPROVED" ? session.employeeCode : null;
+  const organization = useAsync(() => (signedIn ? getOrganization() : Promise.resolve(null)), [signedIn]).data?.name;
+
   async function signOut() {
     await logoutEmployee();
     router.replace("/login/employee");
@@ -59,6 +66,7 @@ export function EmployeeShell({ children }: { children: ReactNode }) {
         <div className="px-5 pb-4 pt-5">
           <Logo tagline="Employee" />
         </div>
+        <OrganizationName name={organization} />
         <nav className="flex-1 overflow-y-auto px-3 pb-4">
           <p className="mt-1 px-3 pb-1.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-subtle">My work</p>
           {NAV.map(({ href, label, icon: Icon }) => {
@@ -95,11 +103,11 @@ export function EmployeeShell({ children }: { children: ReactNode }) {
       <div className="lg:pl-[248px]">
         {/* Top bar */}
         <header className="sticky top-0 z-20 flex h-16 items-center gap-4 border-b border-line bg-white/90 px-4 backdrop-blur sm:px-6">
-          <Link href="/me" aria-label="Home" className="lg:hidden">
-            <Logo tagline="Employee" />
+          <Link href="/me" aria-label="Home" className="min-w-0 lg:hidden">
+            <Logo tagline="Employee" organization={organization} />
           </Link>
           {hydrated && <Clock />}
-          <div className="ml-auto flex items-center gap-1.5">
+          <div className="ml-auto flex shrink-0 items-center gap-1.5">
             <button type="button" aria-label="Notifications" className="relative flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-porcelain">
               <Bell size={19} />
             </button>

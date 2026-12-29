@@ -140,6 +140,8 @@ export interface Me extends AuthUser {
   email: string | null;
   designation: string | null;
   is_attendance_tracked: boolean;
+  /** The organization the person belongs to. Missing on older servers. */
+  organization?: { id: string; name: string };
   department: { id: string; name: string; code: string } | null;
   manager: { id: string; full_name: string; employee_code: string } | null;
   sites: { id: string; code: string; name: string; geofence_type: GeofenceType; is_primary: boolean }[];
