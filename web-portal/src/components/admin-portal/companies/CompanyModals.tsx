@@ -8,19 +8,22 @@ import { CompanyFieldError } from "@/lib/admin-portal/companies";
 import { errorMessage, type CreateCompanyRequest } from "@/lib/api";
 import type { Company } from "@/lib/types";
 
-type FieldKey = "code" | "name" | "employee_code" | "full_name" | "phone" | "email";
+type FieldKey = "code" | "name" | "employee_code" | "full_name" | "phone" | "email" | "password";
 type Errors = Partial<Record<FieldKey, string>>;
 
-const EMPTY = { code: "", name: "", employee_code: "", full_name: "", phone: "+91", email: "" };
+const EMPTY = { code: "", name: "", employee_code: "", full_name: "", phone: "+91", email: "", password: "" };
+
+const STRONG_PASSWORD = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{10,72}$/;
 
 function check(v: typeof EMPTY): Errors {
   const e: Errors = {};
   if (!/^[A-Za-z0-9_-]{2,20}$/.test(v.code.trim())) e.code = "2 to 20 letters, digits, - or _, e.g. WTL.";
-  if (v.name.trim().length < 2) e.name = "Enter the company name.";
+  if (v.name.trim().length < 2) e.name = "Enter the organization's name.";
   if (!/^[A-Za-z0-9_-]{1,30}$/.test(v.employee_code.trim())) e.employee_code = "Letters, digits, - or _ (at most 30).";
   if (v.full_name.trim().length < 2) e.full_name = "Enter the full name.";
   if (!/^\+91\d{10}$/.test(v.phone.trim())) e.phone = "Use +91 followed by 10 digits.";
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email.trim())) e.email = "Enter a valid email.";
+  if (!STRONG_PASSWORD.test(v.password)) e.password = "At least 10 characters with upper case, lower case and a digit.";
   return e;
 }
 
@@ -46,11 +49,11 @@ export function CreateCompanyModal({ open, onClose, onSave }: { open: boolean; o
       await onSave({
         code: v.code.trim().toUpperCase(),
         name: v.name.trim(),
-        super_admin: { employee_code: v.employee_code.trim(), full_name: v.full_name.trim(), phone: v.phone.trim(), email: v.email.trim() },
+        super_admin: { employee_code: v.employee_code.trim(), full_name: v.full_name.trim(), phone: v.phone.trim(), email: v.email.trim(), password: v.password },
       });
     } catch (err) {
       if (err instanceof CompanyFieldError) setErrors({ [err.field]: err.message });
-      else setFormError(errorMessage(err, "The company couldn't be created. Try again."));
+      else setFormError(errorMessage(err, "The organization couldn't be created. Try again."));
     } finally {
       setBusy(false);
     }
@@ -61,15 +64,15 @@ export function CreateCompanyModal({ open, onClose, onSave }: { open: boolean; o
       open={open}
       onClose={onClose}
       width={600}
-      title="New company"
-      subtitle="The first Super Admin then sets up the company's sites, shifts, departments and people"
+      title="New organization"
+      subtitle="The first Super Admin then sets up the organization's sites, shifts, departments and people"
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>
             Cancel
           </Button>
           <Button type="submit" form="create-company" disabled={busy}>
-            {busy ? "Creating…" : "Create company"}
+            {busy ? "Creating…" : "Create organization"}
           </Button>
         </>
       }
@@ -99,8 +102,11 @@ export function CreateCompanyModal({ open, onClose, onSave }: { open: boolean; o
             <Field label="Email" required error={errors.email}>
               <Input type="email" value={v.email} onChange={(e) => set("email", e.target.value)} maxLength={150} />
             </Field>
+            <Field label="Password" required error={errors.password} hint="They sign in with their email and this password" className="sm:col-span-2">
+              <Input type="password" value={v.password} onChange={(e) => set("password", e.target.value)} maxLength={72} autoComplete="new-password" />
+            </Field>
           </div>
-          <p className="mt-3 text-[12.5px] leading-5 text-muted">Employee code, phone and email must be unique across all companies.</p>
+          <p className="mt-3 text-[12.5px] leading-5 text-muted">Employee code, phone and email must be unique across all organizations.</p>
         </div>
 
         {formError && (
@@ -124,12 +130,12 @@ export function RenameCompanyModal({ company, onClose, onSave }: { company: Comp
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!company || unchanged) return;
-    if (name.trim().length < 2) return setError("Enter the company name.");
+    if (name.trim().length < 2) return setError("Enter the organization's name.");
     setBusy(true);
     try {
       await onSave(company, name.trim());
     } catch (err) {
-      setError(errorMessage(err, "The company couldn't be renamed. Try again."));
+      setError(errorMessage(err, "The organization couldn't be renamed. Try again."));
     } finally {
       setBusy(false);
     }
@@ -139,7 +145,7 @@ export function RenameCompanyModal({ company, onClose, onSave }: { company: Comp
     <Modal
       open={!!company}
       onClose={onClose}
-      title="Rename company"
+      title="Rename organization"
       subtitle={company ? `Code ${company.code} stays the same` : undefined}
       footer={
         <>
@@ -176,7 +182,7 @@ export function CompanyStatusModal({ company, busy, onClose, onConfirm }: { comp
     <Modal
       open={!!company}
       onClose={onClose}
-      title={deactivate ? "Deactivate company?" : "Activate company?"}
+      title={deactivate ? "Deactivate organization?" : "Activate organization?"}
       subtitle={company ? `${company.name} · ${company.code}` : undefined}
       footer={
         <>
@@ -191,8 +197,8 @@ export function CompanyStatusModal({ company, busy, onClose, onConfirm }: { comp
     >
       <p className="text-[13.5px] leading-6 text-muted">
         {deactivate
-          ? `${company?.people != null ? `The ${company.people}` : "The"} people in this company lose access to the app and portal. Their data is kept, and you can activate the company again at any time.`
-          : "People in this company can sign in and punch again."}
+          ? `${company?.people != null ? `The ${company.people}` : "The"} people in this organization lose access to the app and portal. Their data is kept, and you can activate the organization again at any time.`
+          : "People in this organization can sign in and punch again."}
       </p>
     </Modal>
   );

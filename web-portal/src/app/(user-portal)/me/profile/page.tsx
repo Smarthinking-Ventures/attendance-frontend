@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/shared/layout/PageHeader";
 import { Avatar, Badge, Button, Card, CardHeader, KeyValue, Modal } from "@/components/shared/ui";
 import { DeviceBadge } from "@/components/shared/ui/status";
 import { SelfieImage } from "@/components/admin-portal/SelfieImage";
-import { getProfile, signedUrl } from "@/lib/user-portal/api";
+import { getOrganization, getProfile, signedUrl } from "@/lib/user-portal/api";
 import { logoutEmployee } from "@/lib/user-portal/auth";
 import { fmtHm, getDeviceUid, refreshStore } from "@/lib/user-portal/store";
 import { useAsync } from "@/lib/user-portal/use-async";
@@ -28,6 +28,7 @@ function ProfilePageScreen() {
   const router = useRouter();
   const { n } = refreshStore.use();
   const { data: p, error } = useAsync(getProfile, [n]);
+  const { data: organization } = useAsync(getOrganization, [n]);
   const [confirm, setConfirm] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -75,6 +76,7 @@ function ProfilePageScreen() {
 
         <div className="grid items-start gap-5 xl:grid-cols-2">
           <Section title="Work" icon={<Briefcase size={18} />}>
+            <Item icon={<Building2 size={17} />} label="Organization" value={organization?.name ?? "–"} />
             <Item icon={<Building2 size={17} />} label="Department" value={p.department?.name ?? "–"} />
             <Item icon={<UserRound size={17} />} label="Admin" value={p.manager?.full_name ?? "–"} />
             <Item icon={<Briefcase size={17} />} label="Joined" value={fmtDate(p.date_of_joining)} />

@@ -116,6 +116,8 @@ export interface MeResponse extends AuthUser {
   email: string | null;
   designation: string | null;
   is_attendance_tracked: boolean;
+  /** The organization the person belongs to. `is_default`: the owner's, which manages the others. Missing on older servers. */
+  organization?: { id: Id; name: string; is_default: boolean };
   department: { id: Id; name: string; code: string } | null;
   manager: { id: Id; full_name: string; employee_code: string } | null;
   sites: { id: Id; code: string; name: string; geofence_type: "CIRCLE" | "POLYGON"; is_primary: boolean }[];

@@ -11,6 +11,7 @@ import { logoutAdmin, useCurrentAdmin } from "@/lib/admin-portal/session";
 import { fmtRole } from "@/lib/format";
 
 import { Logo } from "@/components/shared/layout/Logo";
+import { OrganizationName } from "@/components/shared/layout/OrganizationName";
 import { NAV } from "./nav";
 
 /* The slide-in menu on phones and tablets: opened from the top bar's menu button. */
@@ -76,9 +77,10 @@ function SidebarBody() {
       <div className="px-5 pb-4 pt-5">
         <Logo />
       </div>
+      <OrganizationName name={admin.organization?.name} />
       <nav className="flex-1 overflow-y-auto px-3 pb-4">
         {NAV.map((group) => {
-          const items = group.items.filter((i) => !i.roles || i.roles.includes(admin.role));
+          const items = group.items.filter((i) => (!i.roles || i.roles.includes(admin.role)) && !(i.ownerOnly && admin.organization?.is_default === false));
           if (!items.length) return null;
           return (
             <div key={group.section} className="mt-4 first:mt-1">

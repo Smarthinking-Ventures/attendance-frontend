@@ -102,6 +102,8 @@ export interface CurrentAdmin {
   email: string;
   role: Role;
   employeeCode: string;
+  /** Unknown until the profile has loaded. */
+  organization?: MeResponse["organization"];
 }
 
 const SIGNED_OUT: CurrentAdmin = { id: "", name: "", email: "", role: "ADMIN", employeeCode: "" };
@@ -114,6 +116,7 @@ export function toCurrentAdmin(s: AdminSession | null): CurrentAdmin {
     email: s.profile?.email ?? "",
     role: s.user.role,
     employeeCode: s.user.employee_code,
+    organization: s.profile?.organization,
   };
 }
 

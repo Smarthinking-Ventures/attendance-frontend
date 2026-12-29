@@ -9,7 +9,7 @@ import { ActiveBadge } from "@/components/shared/ui/status";
 import { errorNotice, LoadState, PageNotice, type Notice } from "@/components/admin-portal/PageNotice";
 import { CompanyStatusModal, CreateCompanyModal, RenameCompanyModal } from "@/components/admin-portal/companies/CompanyModals";
 import { createCompany, listCompanies, renameCompany, setCompanyActive } from "@/lib/admin-portal/companies";
-import { useCurrentAdmin } from "@/lib/admin-portal/session";
+import { refreshAdminProfile, useCurrentAdmin } from "@/lib/admin-portal/session";
 import type { CreateCompanyRequest } from "@/lib/api";
 import { fmtDateOfIso, fmtRole } from "@/lib/format";
 import { useAsync } from "@/lib/use-async";
@@ -19,10 +19,10 @@ import type { Company } from "@/lib/types";
 type Tab = "ACTIVE" | "INACTIVE" | "ALL";
 const PAGE = 10;
 
-/** W23 — Companies (BRD 10.4, ORG-01). Super Admin of the default company only. */
+/** W23 — Organizations (BRD 10.4, ORG-01; "companies" in the API). Super Admin of the default one only. */
 export default function CompaniesPage() {
   const admin = useCurrentAdmin();
-  const allowed = admin.role === "SUPER_ADMIN";
+  const allowed = admin.role === "SUPER_ADMIN" && admin.organization?.is_default !== false;
 
   const { data, error, loading, reload } = useAsync(() => (allowed ? listCompanies() : Promise.resolve([])), [allowed]);
   const [tab, setTab] = useState<Tab>("ALL");
@@ -50,12 +50,13 @@ export default function CompaniesPage() {
   const onCreate = async (body: CreateCompanyRequest) => {
     const c = await createCompany(body);
     setCreating(0);
-    setNotice({ tone: "success", text: `${c.name} (${c.code}) was created. ${body.super_admin.full_name} can now sign in as its Super Admin and set up sites, shifts, departments and people.` });
+    setNotice({ tone: "success", text: `${c.name} (${c.code}) was created. ${body.super_admin.full_name} can now sign in as its Super Admin with the email and password you entered, and set up sites, shifts, departments and people.` });
     reload();
   };
 
   const onRename = async (c: Company, name: string) => {
     await renameCompany(c.id, name);
+    if (c.id === admin.organization?.id) void refreshAdminProfile();
     setRenaming(null);
     setNotice({ tone: "success", text: `${c.code} is now called ${name}.` });
     reload();
@@ -77,13 +78,13 @@ export default function CompaniesPage() {
 
   const header = (
     <PageHeader
-      title="Companies"
-      subtitle="Run several companies on one system; each person sees only their own company"
-      breadcrumbs={[{ label: "Companies" }]}
+      title="Organizations"
+      subtitle="Everything belongs to an organization: its admins, people, sites and records. Each person sees only their own"
+      breadcrumbs={[{ label: "Organizations" }]}
       actions={
         allowed && (
           <Button onClick={() => setCreating((n) => n + 1)}>
-            <Plus size={16} /> New company
+            <Plus size={16} /> New organization
           </Button>
         )
       }
@@ -98,7 +99,7 @@ export default function CompaniesPage() {
           <span className="flex h-12 w-12 items-center justify-center rounded-full bg-warning-soft text-warning">
             <Lock size={22} />
           </span>
-          <p className="text-[15px] font-semibold text-ink">Only the Super Admin of the default company can manage companies</p>
+          <p className="text-[15px] font-semibold text-ink">Only the owner of this system can manage organizations</p>
           <p className="max-w-md text-[13px] text-muted">
             You are signed in as <span className="font-medium text-ink">{admin.name}</span> ({fmtRole(admin.role)}).
           </p>
@@ -114,15 +115,15 @@ export default function CompaniesPage() {
       <div className="mb-6 flex items-start gap-3 rounded-[var(--radius-card)] border border-primary/25 bg-primary-soft px-4 py-3 text-[13.5px] text-navy">
         <Info size={18} className="mt-0.5 shrink-0" />
         <span>
-          Site, shift, department, holiday and leave type names only need to be unique within a company; employee code, phone and email are unique across all companies.
-          Settings are shared by all companies. The default company can&apos;t be deactivated.
+          Site, shift, department, holiday and leave type names only need to be unique within an organization; employee code, phone and email are unique across all organizations.
+          Each organization has its own settings. Your own organization (Default) can&apos;t be deactivated.
         </span>
       </div>
 
       <PageNotice notice={notice} onDismiss={() => setNotice(null)} />
 
       {!data ? (
-        <LoadState loading={loading} error={error} onRetry={reload} label="companies" />
+        <LoadState loading={loading} error={error} onRetry={reload} label="organizations" />
       ) : (
         <Card>
           <div className="flex flex-wrap items-end justify-between gap-3 px-4 pt-3">
@@ -155,7 +156,7 @@ export default function CompaniesPage() {
           </div>
 
           {shown.length === 0 ? (
-            <EmptyState icon={<Building2 size={26} />} title="No companies" text={query ? "No company matches this search." : "Nothing in this tab."} />
+            <EmptyState icon={<Building2 size={26} />} title="No organizations" text={query ? "No organization matches this search." : "Nothing in this tab."} />
           ) : (
             <Table>
               <thead>
@@ -185,7 +186,7 @@ export default function CompaniesPage() {
                         <Button variant="ghost" size="sm" onClick={() => setRenaming(c)}>
                           <PencilLine size={14} /> Rename
                         </Button>
-                        <span title={c.isDefault ? "The default company can't be deactivated" : undefined}>
+                        <span title={c.isDefault ? "Your own organization can't be deactivated" : undefined}>
                           <Button
                             variant="ghost"
                             size="sm"

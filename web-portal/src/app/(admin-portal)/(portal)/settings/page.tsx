@@ -89,7 +89,7 @@ export default function SettingsPage() {
   if (!data) {
     return (
       <>
-        <PageHeader title="Settings" subtitle="System-wide rules for location, attendance, selfies, devices and login" breadcrumbs={[{ label: "Settings" }]} />
+        <PageHeader title="Settings" subtitle="Your organization's rules for location, attendance, selfies, devices and login" breadcrumbs={[{ label: "Settings" }]} />
         <LoadState loading={loading} error={error} onRetry={reload} label="settings" />
       </>
     );
@@ -99,7 +99,7 @@ export default function SettingsPage() {
     <>
       <PageHeader
         title="Settings"
-        subtitle="System-wide rules for location, attendance, selfies, devices and login"
+        subtitle="Your organization's rules for location, attendance, selfies, devices and login"
         breadcrumbs={[{ label: "Settings" }]}
         actions={
           dirtyKeys.length > 0 && (
@@ -118,7 +118,7 @@ export default function SettingsPage() {
       >
         {canEdit ? <ShieldCheck size={18} className="mt-0.5 shrink-0" /> : <Lock size={18} className="mt-0.5 shrink-0" />}
         <span>
-          Only <span className="font-semibold">Super Admin</span> can edit system settings. You are signed in as{" "}
+          Only <span className="font-semibold">Super Admin</span> can edit settings. You are signed in as{" "}
           <span className="font-semibold">{admin.name}</span> ({fmtRole(admin.role)})
           {canEdit ? ". Every saved change is recorded in the audit log." : ", so these settings are read-only."}
         </span>
@@ -188,11 +188,17 @@ export default function SettingsPage() {
                   value={values[s.key]}
                   dirty={dirtyKeys.includes(s.key)}
                   error={errors[s.key]}
-                  disabled={!canEdit}
+                  disabled={!canEdit || !!s.locked}
                   onChange={(v) => change(s.key, v)}
                 />
               ))}
             </div>
+
+            {groupSettings.some((s) => s.locked) && (
+              <p className="mt-4 flex items-center gap-2 text-[12.5px] text-muted">
+                <Lock size={14} className="shrink-0" /> Greyed-out settings are the same for every organization. Only the owner of this system can change them.
+              </p>
+            )}
 
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
               <Button type="submit" size="lg" className="flex-1" disabled={!canEdit || !dirtyKeys.length || hasErrors || saving}>

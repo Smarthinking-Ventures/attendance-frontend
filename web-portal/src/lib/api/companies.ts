@@ -1,7 +1,7 @@
 /**
  * Company payloads (Phase 3, BRD 10.4 W23, ORG-01 multi-company). Only Super Admins of the default
  * company manage companies (anyone else gets FORBIDDEN). Every person and setup record belongs to
- * one company; settings are shared.
+ * one company, which also has its own settings. The portal calls a company an organization.
  */
 
 import type { Id, IsoDateTime } from "./common";
@@ -38,6 +38,8 @@ export interface CreateCompanyRequest {
     /** +91XXXXXXXXXX */
     phone: string;
     email: string;
+    /** What they sign in with: 10-72 characters with upper case, lower case and a digit. */
+    password: string;
   };
 }
 /** The company (people 1) plus the created Super Admin (a UserDetail). */
