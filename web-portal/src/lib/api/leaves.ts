@@ -8,7 +8,7 @@
  * camelCase (fullName, employeeCode), unlike the rest of the payload.
  */
 
-import type { HalfDaySession, LeaveRequestStatus } from "@/lib/types";
+import type { HalfDaySession, LeaveRequestStatus, Role } from "@/lib/types";
 
 import type { DateRangeQuery, Id, IsoDate, IsoDateTime, ListQuery } from "./common";
 import type { LeaveTypeDto } from "./leave-types";
@@ -43,9 +43,10 @@ export interface LeaveRequestDto {
   /** Private storage key of the attached image ("leave-attachments/…"); open it with GET /files/signed-url. */
   attachment_key: string | null;
   status: LeaveRequestStatus;
-  /** Whoever decided it (null while pending). */
-  approver: PersonDto | null;
+  /** Whoever decided it (null while pending). Kept when the employee cancels approved leave. `role`: missing on older servers. */
+  approver: (PersonDto & { role?: Role }) | null;
   approver_remark: string | null;
+  /** When it was decided; for CANCELLED, when the employee cancelled it. */
   decided_at: IsoDateTime | null;
   created_at: IsoDateTime;
 }

@@ -8,6 +8,7 @@ import { BottomSheet } from "@/components/user-portal/ui";
 import { PageHeader } from "@/components/shared/layout/PageHeader";
 import { Badge, Card, CardHeader, EmptyState, Table, Td, Th, Tr } from "@/components/shared/ui";
 import { STATUS_META, StatusBadge } from "@/components/shared/ui/status";
+import { lateDays } from "@/lib/api/me";
 import { cn } from "@/lib/cn";
 import { SelfieImage } from "@/components/admin-portal/SelfieImage";
 import { getDay, getMonth, signedUrl } from "@/lib/user-portal/api";
@@ -102,7 +103,7 @@ function MyAttendancePageScreen() {
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: s.status ? STATUS_META[s.status].color : undefined }} />
               {s.label}
             </p>
-            <p className="mt-1 text-[24px] font-semibold leading-8 tracking-tight">{dash ? "–" : summary[s.key]}</p>
+            <p className="mt-1 text-[24px] font-semibold leading-8 tracking-tight">{dash ? "–" : s.key === "late" ? lateDays(data?.days ?? []) : summary[s.key]}</p>
           </Card>
         ))}
         <Card className="col-span-2 border-primary/20 bg-primary-soft px-4 py-3 sm:col-span-1">
@@ -188,7 +189,7 @@ function MyAttendancePageScreen() {
                       {d.is_auto_checkout && <span className="ml-2 text-[11.5px] text-st-missed">auto</span>}
                     </Td>
                     <Td>{fmtMinutes(d.worked_minutes)}</Td>
-                    <Td className={d.status === "LATE" ? "text-[#a86a10]" : "text-muted"}>{d.status === "LATE" && d.late_minutes ? `${d.late_minutes} min` : "–"}</Td>
+                    <Td className={d.late_minutes ? "text-[#a86a10]" : "text-muted"}>{d.late_minutes ? `${d.late_minutes} min` : "–"}</Td>
                   </Tr>
                 ))}
               </tbody>
@@ -266,7 +267,7 @@ function DaySheet({ date, onClose }: { date: string | null; onClose: () => void 
             <Stat label="Check in" value={fmtTime(data.check_in_at)} />
             <Stat label="Check out" value={fmtTime(data.check_out_at)} />
             <Stat label="Worked" value={fmtMinutes(data.worked_minutes)} />
-            <Stat label="Late" value={data.late_minutes ? `${data.late_minutes} min` : "–"} warn={data.status === "LATE"} />
+            <Stat label="Late" value={data.late_minutes ? `${data.late_minutes} min` : "–"} warn={data.late_minutes > 0} />
           </div>
 
           <div className="divide-y divide-line rounded-[12px] border border-line text-[13.5px]">

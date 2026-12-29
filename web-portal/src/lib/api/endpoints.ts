@@ -13,6 +13,7 @@ import type * as Al from "./alerts";
 import type * as Au from "./auth";
 import type * as AL from "./audit-logs";
 import type * as B from "./blocked-attempts";
+import type * as Br from "./breaks";
 import type * as Da from "./dashboard";
 import type * as De from "./departments";
 import type * as Dv from "./devices";
@@ -87,6 +88,10 @@ export const endpoints = {
   punches: {
     list: get<ListResponse<P.PunchDto>, P.PunchListQuery>("/punches"),
     review: (id: Id) => patch<DataResponse<P.PunchReviewResponse>, P.PunchReviewRequest>(`/punches/${id}/review`),
+  },
+
+  breaks: {
+    list: get<ListResponse<Br.BreakDto>, Br.BreakListQuery>("/breaks"),
   },
 
   blockedAttempts: {

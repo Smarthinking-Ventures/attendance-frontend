@@ -1,6 +1,6 @@
 "use client";
 
-import type { AlertSeverity, AlertStatus, AlertType, AttendanceStatus, BlockReason, DeviceStatus, FaceProfileStatus, LeaveRequestStatus, PunchReview, RegularizationType, RequestStatus } from "@/lib/types";
+import type { AlertSeverity, AlertStatus, AlertType, AttendanceStatus, BlockReason, DeviceStatus, FaceProfileStatus, LeaveRequestStatus, PunchReview, PunchType, RegularizationType, RequestStatus } from "@/lib/types";
 import { humanize } from "@/lib/format";
 
 import { Badge, type Tone } from "./index";
@@ -32,6 +32,17 @@ const DEVICE_TONE: Record<DeviceStatus, Tone> = { APPROVED: "green", PENDING: "a
 export function DeviceBadge({ status }: { status: DeviceStatus | null }) {
   if (!status) return <Badge tone="grey">No device</Badge>;
   return <Badge tone={DEVICE_TONE[status]} dot>{humanize(status)}</Badge>;
+}
+
+export const PUNCH_TYPE_META: Record<PunchType, { label: string; tone: Tone; color: string }> = {
+  CHECK_IN: { label: "Check-in", tone: "green", color: "#16a477" },
+  CHECK_OUT: { label: "Check-out", tone: "navy", color: "#173b75" },
+  BREAK_OUT: { label: "Break start", tone: "amber", color: "#e9a23b" },
+  BREAK_IN: { label: "Break end", tone: "purple", color: "#7c5cd6" },
+};
+export function PunchTypeBadge({ type }: { type: PunchType }) {
+  const m = PUNCH_TYPE_META[type];
+  return <Badge tone={m.tone}>{m.label}</Badge>;
 }
 
 const REVIEW_TONE: Record<PunchReview, Tone> = { NONE: "grey", SUSPICIOUS: "red", VERIFIED: "green" };

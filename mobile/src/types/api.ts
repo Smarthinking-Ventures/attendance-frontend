@@ -172,6 +172,13 @@ export interface SiteGeofence {
   allowed_to: string | null;
 }
 
+/** One break of a day; end_at and minutes are null while it is running. */
+export interface DayBreak {
+  start_at: string;
+  end_at: string | null;
+  minutes: number | null;
+}
+
 /** GET /me/today */
 export interface Today {
   date: string;
@@ -192,6 +199,11 @@ export interface Today {
   can_check_in_again?: boolean;
   sessions?: { check_in_at: string; check_out_at: string | null }[];
   on_break: boolean;
+  /** Start of the running break. break_minutes holds only finished breaks. Missing on older servers. */
+  break_started_at?: string | null;
+  breaks?: DayBreak[];
+  /** The site of today's check-in. Missing on older servers. */
+  check_in_site_id?: string | null;
   sites: SiteGeofence[];
   /** Today's approved trip. Check-in is also allowed at its places, sent with fences like the sites'. */
   travel?: { id: string; purpose: string; start_date: string; end_date: string; places: SiteGeofence[] } | null;
@@ -200,6 +212,8 @@ export interface Today {
     max_location_age_s: number;
     strict_accuracy_buffer: boolean;
     ping_interval_min: number;
+    /** Minutes outside the site before the admins and the employee are told. Missing on older servers. */
+    outside_tolerance_min?: number;
     offline_punch_max_age_h: number;
   };
   app: MobileConfig;
@@ -303,6 +317,8 @@ export interface DayDetail {
   is_manually_edited: boolean;
   worked_on_off_day: boolean;
   remarks: string | null;
+  /** Missing on older servers. */
+  breaks?: DayBreak[];
   punches: DayPunch[];
 }
 
@@ -454,6 +470,7 @@ export type IssueStatus = 'OPEN' | 'IN_PROGRESS' | 'RESOLVED';
 /** "Report an issue" (POST /me/issues). */
 export interface IssueReport {
   id: string;
+  ticket_no: number;
   category: IssueCategory;
   description: string;
   status: IssueStatus;
@@ -461,6 +478,23 @@ export interface IssueReport {
   handled_by: { id: string; full_name: string } | null;
   resolved_at: string | null;
   created_at: string;
+  /** The last thing anyone wrote on the ticket after opening it. */
+  last_message: IssueMessage | null;
+}
+
+/** One line of a ticket: a message, a change of status, or both. */
+export interface IssueMessage {
+  id: string;
+  author: { id: string; full_name: string; role: AuthUser['role'] } | null;
+  from_employee: boolean;
+  body: string | null;
+  status: IssueStatus | null;
+  created_at: string;
+}
+
+/** GET /me/issues/:id: the ticket with its conversation, oldest first. */
+export interface IssueTicket extends IssueReport {
+  messages: IssueMessage[];
 }
 
 /** A site an employee may ask to visit (GET /me/travel/sites). */

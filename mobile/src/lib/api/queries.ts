@@ -23,6 +23,8 @@ export const keys = {
   travelToday: ['travel-today'] as const,
   travelSites: ['travel-sites'] as const,
   issues: ['my-issues'] as const,
+  /** under `issues`, so that refreshing the list refreshes an open ticket too */
+  issue: (id: string) => ['my-issues', id] as const,
   notifications: ['notifications'] as const,
   signedUrl: (k: string) => ['signed-url', k] as const,
 };
@@ -47,6 +49,7 @@ export const useToday = () =>
       return today;
     },
     refetchInterval: 60_000,
+    refetchIntervalInBackground: true, // location tracking follows this while the app is in the background
   });
 export const useMonth = (month: string) => useQuery({ queryKey: keys.month(month), queryFn: () => ep.getMonth(month) });
 export const useHolidays = (from: string, to: string) =>
@@ -73,10 +76,12 @@ export const useLeaveBalances = (year: number) => useQuery({ queryKey: keys.bala
 export const useLeaveRequests = () => useQuery({ queryKey: keys.leaveRequests, queryFn: ep.getLeaveRequests });
 export const useTravelRequests = () => useQuery({ queryKey: keys.travel, queryFn: ep.getTravelRequests });
 export const useMyIssues = () => useQuery({ queryKey: keys.issues, queryFn: ep.getMyIssues });
+export const useIssueTicket = (id: string) => useQuery({ queryKey: keys.issue(id), queryFn: () => ep.getIssueTicket(id) });
 export const useTravelSites = () => useQuery({ queryKey: keys.travelSites, queryFn: ep.getTravelSites, staleTime: 10 * 60_000 });
 export const useTravelToday = () => useQuery({ queryKey: keys.travelToday, queryFn: ep.getTravelToday, staleTime: 5 * 60_000 });
 export const useRegularizations = () => useQuery({ queryKey: keys.regularizations, queryFn: ep.getRegularizations });
-export const useNotifications = () => useQuery({ queryKey: keys.notifications, queryFn: ep.getNotifications, refetchInterval: 60_000 });
+export const useNotifications = () =>
+  useQuery({ queryKey: keys.notifications, queryFn: ep.getNotifications, refetchInterval: 60_000, refetchOnWindowFocus: 'always' });
 
 /** Signed links last 300 s; refresh them a little before that. */
 export const useSignedUrl = (key: string | null | undefined) =>
@@ -105,7 +110,10 @@ export async function cacheToday(today: Today) {
 export async function restoreToday() {
   try {
     const raw = await SecureStore.getItemAsync(TODAY_CACHE);
-    if (raw && !queryClient.getQueryData(keys.today)) queryClient.setQueryData(keys.today, JSON.parse(raw) as Today);
+    if (!raw || queryClient.getQueryData(keys.today)) return;
+    const today = JSON.parse(raw) as Today;
+    // dated when the server sent it, so a running break keeps counting from the right moment
+    queryClient.setQueryData(keys.today, today, { updatedAt: Date.parse(today.server_time) });
   } catch {
     // nothing cached
   }

@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { Bell, BellOff, CalendarCheck2, ClipboardCheck, LifeBuoy, Plane, ScanFace, Timer, TriangleAlert, Users } from 'lucide-react-native';
+import { Bell, BellOff, CalendarCheck2, CalendarX2, ClipboardCheck, LifeBuoy, MapPinOff, MessageSquare, Plane, ScanFace, Timer, TriangleAlert, Users } from 'lucide-react-native';
 import { type ReactNode, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View } from 'react-native';
 
+import { PushHelpCard } from '@/components/app/PushHelpCard';
 import { StackHeader } from '@/components/app/StackHeader';
 import { Card, EmptyState, ErrorText, Screen, Txt } from '@/components/ui';
 import { colors } from '@/constants/theme';
@@ -13,28 +14,26 @@ import { markNotificationRead } from '@/lib/api/endpoints';
 import { errorMessage } from '@/lib/api/errors';
 import { keys, useNotifications } from '@/lib/api/queries';
 import { fmtAgo } from '@/lib/format';
+import { noticeRoute } from '@/lib/notifications/events';
 import type { Notice, NoticePage } from '@/types/api';
 
 type Look = { icon: (c: string) => ReactNode; bg: string; fg: string };
 const LOOKS: Record<string, Look> = {
+  LEAVE_REQUESTED: { icon: (c) => <CalendarCheck2 size={18} color={c} />, bg: colors.warningSoft, fg: colors.warningInk },
+  LEAVE_CANCELLED: { icon: (c) => <CalendarX2 size={18} color={c} />, bg: colors.dangerSoft, fg: colors.danger },
   LEAVE_DECIDED: { icon: (c) => <CalendarCheck2 size={18} color={c} />, bg: colors.primarySoft, fg: colors.primary },
   REGULARIZATION_DECIDED: { icon: (c) => <ClipboardCheck size={18} color={c} />, bg: colors.successSoft, fg: colors.success },
   OVERTIME_DECIDED: { icon: (c) => <Timer size={18} color={c} />, bg: colors.purpleSoft, fg: colors.purple },
+  LEFT_SITE: { icon: (c) => <MapPinOff size={18} color={c} />, bg: colors.warningSoft, fg: colors.warningInk },
   ALERT: { icon: (c) => <TriangleAlert size={18} color={c} />, bg: colors.dangerSoft, fg: colors.danger },
   TRAVEL_DECIDED: { icon: (c) => <Plane size={18} color={c} />, bg: colors.purpleSoft, fg: colors.purple },
   ISSUE_UPDATED: { icon: (c) => <LifeBuoy size={18} color={c} />, bg: colors.successSoft, fg: colors.successInk },
+  ISSUE_REPORTED: { icon: (c) => <LifeBuoy size={18} color={c} />, bg: colors.warningSoft, fg: colors.warningInk },
+  ISSUE_MESSAGE: { icon: (c) => <MessageSquare size={18} color={c} />, bg: colors.primarySoft, fg: colors.primary },
   FACE_DECIDED: { icon: (c) => <ScanFace size={18} color={c} />, bg: colors.primarySoft, fg: colors.primary },
   TEAM_ABSENT: { icon: (c) => <Users size={18} color={c} />, bg: colors.warningSoft, fg: colors.warning },
 };
 const DEFAULT_LOOK: Look = { icon: (c) => <Bell size={18} color={c} />, bg: '#E3E9F3', fg: colors.navy };
-
-/** Where a tap on a notification goes. */
-function target(n: Notice) {
-  if (n.type === 'LEAVE_DECIDED' || n.type === 'REGULARIZATION_DECIDED' || n.type === 'TRAVEL_DECIDED') return '/requests' as const;
-  if (n.type === 'ISSUE_UPDATED') return '/issue/report' as const;
-  if (n.type === 'FACE_DECIDED') return '/home' as const;
-  return null;
-}
 
 /** Phase 2: Notification inbox. Tap marks one read; "Mark all read" in the header. */
 export default function NotificationsScreen() {
@@ -60,7 +59,7 @@ export default function NotificationsScreen() {
       markLocal([n.id]);
       markNotificationRead(n.id).catch(() => void q.refetch());
     }
-    const to = target(n);
+    const to = noticeRoute(n.type, n.data);
     if (to) router.navigate(to);
   }
 
@@ -99,11 +98,12 @@ export default function NotificationsScreen() {
       bottomInset
       refreshControl={<RefreshControl refreshing={pull.refreshing} onRefresh={pull.onRefresh} tintColor={colors.primary} />}
     >
+      <PushHelpCard />
       <ErrorText>{error}</ErrorText>
       <Card padded={false}>
         {q.isLoading ? (
           <ActivityIndicator color={colors.primary} style={{ padding: 32 }} />
-        ) : q.isError ? (
+        ) : q.isError && !q.data ? (
           <EmptyState title="Couldn't load notifications" text={errorMessage(q.error)} />
         ) : items.length === 0 ? (
           <EmptyState title="No notifications" text="Leave and correction decisions will show here." icon={<BellOff size={22} color={colors.subtle} />} />

@@ -3,9 +3,10 @@ import * as LocalAuthentication from 'expo-local-authentication';
 import { router } from 'expo-router';
 import { Briefcase, Building2, CalendarDays, ChevronRight, Clock3, Fingerprint, LifeBuoy, LogOut, Mail, MapPin, Phone, ShieldCheck, Smartphone, UserRound } from 'lucide-react-native';
 import { type ReactNode, useState } from 'react';
-import { ActivityIndicator, Alert, RefreshControl, StyleSheet, Switch, View } from 'react-native';
+import { ActivityIndicator, Alert, Pressable, RefreshControl, StyleSheet, Switch, View } from 'react-native';
 
 import { AppHeader } from '@/components/app/AppHeader';
+import { PhotoViewer } from '@/components/app/PhotoViewer';
 import { Avatar, Badge, Button, Card, CardHeader, ErrorText, Row, Screen, Txt } from '@/components/ui';
 import { colors } from '@/constants/theme';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
@@ -38,6 +39,7 @@ export default function ProfileScreen() {
   const p = q.data;
   const me = meQ.data;
   const photo = useSignedUrl(p?.profile_photo_key).data;
+  const [photoOpen, setPhotoOpen] = useState(false);
   const deviceUid = useAuthStore((s) => s.deviceUid);
 
   function confirmSignOut() {
@@ -83,9 +85,10 @@ export default function ProfileScreen() {
       }
     >
       <Card style={{ alignItems: 'center', paddingVertical: 24 }}>
-        <View style={styles.ring}>
+        <Pressable style={styles.ring} disabled={!photo} onPress={() => setPhotoOpen(true)} accessibilityRole="button" accessibilityLabel="Open profile photo">
           <Avatar name={p.full_name} size={88} uri={photo} />
-        </View>
+        </Pressable>
+        <PhotoViewer photoKey={photoOpen ? (p.profile_photo_key ?? null) : null} title={p.full_name} onClose={() => setPhotoOpen(false)} />
         <Txt size={20} weight="semibold" style={{ marginTop: 14, letterSpacing: -0.3, textAlign: 'center' }}>
           {p.full_name}
         </Txt>

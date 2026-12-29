@@ -41,7 +41,7 @@
         "expo-location",
         {
           "locationWhenInUsePermission": "Your location is checked when you check in or check out, to confirm you are at your assigned work site.",
-          "locationAlwaysAndWhenInUsePermission": "While you are checked in, your location is sent every 15 minutes so your manager can see you are on site. It stops when you check out.",
+          "locationAlwaysAndWhenInUsePermission": "While you are checked in, your location is sent every 15 minutes, and when you leave your work site, so your manager can see you are on site. It stops when you check out.",
           "isIosBackgroundLocationEnabled": true,
           "isAndroidBackgroundLocationEnabled": true,
           "isAndroidForegroundServiceEnabled": true
@@ -64,8 +64,9 @@
       [
         "expo-notifications",
         {
-          "defaultChannel": "default",
-          "color": "#ffffff"
+          "icon": "./assets/notification-icon.png",
+          "color": "#2864C5",
+          "defaultChannel": "default"
         }
       ],
       "expo-font",

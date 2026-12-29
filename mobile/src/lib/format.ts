@@ -59,6 +59,15 @@ export const fmtMinutes = (min: number | null | undefined) => {
   const h = Math.floor(min / 60);
   return h ? `${h}h ${pad(min % 60)}m` : `${min}m`;
 };
+/** A total, where nothing yet is '0h 00m' and not a dash. */
+export const fmtTotal = (min: number) => `${Math.floor(min / 60)}h ${pad(min % 60)}m`;
+/** Running clock: 65_000 -> '01:05', 3_725_000 -> '1:02:05' */
+export const fmtClock = (ms: number) => {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const rest = `${pad(Math.floor(s / 60) % 60)}:${pad(s % 60)}`;
+  return h ? `${h}:${rest}` : rest;
+};
 /** '3 min ago', '2 h ago', '12 Dec' */
 export const fmtAgo = (iso: string, now = Date.now()) => {
   const min = Math.round((now - new Date(iso).getTime()) / 60_000);
@@ -67,5 +76,11 @@ export const fmtAgo = (iso: string, now = Date.now()) => {
   if (min < 24 * 60) return `${Math.round(min / 60)} h ago`;
   return fmtDate(toYmd(new Date(iso)));
 };
+
+/**
+ * Days with a late check-in. Not `summary.late`, which has only the days whose status is LATE: someone late who then
+ * leaves early or forgets to check out gets another status, and was late all the same.
+ */
+export const lateDays = (days: { late_minutes: number }[]) => days.filter((d) => d.late_minutes > 0).length;
 
 export const greeting = (d = new Date()) => (d.getHours() < 12 ? 'Good morning' : d.getHours() < 17 ? 'Good afternoon' : 'Good evening');

@@ -7,7 +7,7 @@ import { Button, Field, KeyValue, Modal, Textarea } from "@/components/shared/ui
 import { LeaveStatusBadge } from "@/components/shared/ui/status";
 import { signedUrl } from "@/lib/admin-portal/api";
 import type { LeaveDecision, LeaveRequestRow } from "@/lib/admin-portal/leave-requests";
-import { fmtDate, fmtDateTime } from "@/lib/format";
+import { fmtDate, fmtDateTime, fmtRole } from "@/lib/format";
 import type { LeaveAttachment } from "@/lib/types";
 
 import { fmtDays, fmtHalfDay } from "./leave-utils";
@@ -18,6 +18,9 @@ const COPY: Record<LeaveDecision, { title: string; button: string; variant: "suc
   approve: { title: "Approve leave", button: "Approve", variant: "success", placeholder: "Optional, e.g. Handover noted" },
   reject: { title: "Reject leave", button: "Reject", variant: "danger", placeholder: "e.g. Stock audit on these dates, please pick another week" },
 };
+
+/** "Asha Rao (Super Admin)" */
+export const approverText = (r: LeaveRequestRow) => (r.approver ? `${r.approver}${r.approverRole ? ` (${fmtRole(r.approverRole)})` : ""}` : "–");
 
 /** W18 — leave request details, and Approve / Reject (remark required to reject). */
 export function LeaveRequestModal({
@@ -82,7 +85,14 @@ function Body({
         <KeyValue label="Department" value={r.department?.name ?? "–"} />
         <KeyValue label="Applied on" value={fmtDateTime(r.appliedAt)} />
         <KeyValue label="Status" value={<LeaveStatusBadge status={r.status} />} />
-        {!pending && <KeyValue label={r.status === "CANCELLED" ? "Closed on" : "Decided"} value={`${r.approver ?? "–"} · ${fmtDateTime(r.decidedAt)}`} />}
+        {r.status === "CANCELLED" ? (
+          <>
+            <KeyValue label="Cancelled by" value={`${r.user.fullName} (Employee) · ${fmtDateTime(r.decidedAt)}`} />
+            <KeyValue label="Before that" value={r.approver ? `Approved by ${approverText(r)}` : "Still waiting for a decision"} />
+          </>
+        ) : (
+          !pending && <KeyValue label={r.status === "APPROVED" ? "Approved by" : "Rejected by"} value={`${approverText(r)} · ${fmtDateTime(r.decidedAt)}`} />
+        )}
       </div>
 
       <p className="mb-1.5 text-[13px] font-medium text-ink">Reason</p>

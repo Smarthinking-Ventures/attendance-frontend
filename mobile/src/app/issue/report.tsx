@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
 import Constants from 'expo-constants';
 import * as Device from 'expo-device';
-import { CircleCheck } from 'lucide-react-native';
+import { router } from 'expo-router';
+import { ChevronRight, CircleCheck } from 'lucide-react-native';
 import { useState } from 'react';
-import { ActivityIndicator, Platform, StyleSheet, View } from 'react-native';
+import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, StyleSheet, View } from 'react-native';
 
 import { StackHeader } from '@/components/app/StackHeader';
 import { Badge, Button, Card, Chip, ErrorText, FieldLabel, Input, Screen, Txt } from '@/components/ui';
@@ -13,25 +14,14 @@ import { createIssue } from '@/lib/api/endpoints';
 import { errorMessage } from '@/lib/api/errors';
 import { keys, useMyIssues } from '@/lib/api/queries';
 import { fmtAgo } from '@/lib/format';
-import type { IssueCategory, IssueStatus } from '@/types/api';
+import { ISSUE_CATEGORIES, ISSUE_CATEGORY_LABEL, ISSUE_STATUS } from '@/lib/issues/labels';
+import type { IssueCategory, IssueReport } from '@/types/api';
 
-const CATEGORIES: { value: IssueCategory; label: string }[] = [
-  { value: 'APP_PROBLEM', label: 'App problem' },
-  { value: 'ATTENDANCE', label: 'Attendance' },
-  { value: 'LOCATION', label: 'Location' },
-  { value: 'DEVICE', label: 'Phone / device' },
-  { value: 'OTHER', label: 'Other' },
-];
-const LABEL = Object.fromEntries(CATEGORIES.map((c) => [c.value, c.label])) as Record<IssueCategory, string>;
-const STATUS: Record<IssueStatus, { label: string; tone: 'amber' | 'blue' | 'green' }> = {
-  OPEN: { label: 'Sent', tone: 'amber' },
-  IN_PROGRESS: { label: 'Being worked on', tone: 'blue' },
-  RESOLVED: { label: 'Resolved', tone: 'green' },
-};
+const openTicket = (id: string) => router.push({ pathname: '/issue/[id]', params: { id } });
 
 /**
- * Report an issue: what it is about and what happened. The phone model, OS and app version go with it. The employee's
- * admin sees it under Reported Issues in the portal; the employee is told when it is worked on or resolved.
+ * Report an issue: what it is about and what happened. The phone model, OS and app version go with it. It becomes a
+ * ticket: the employee's admin sees it under Issue Tickets in the portal, and both can write on it (issue/[id]).
  */
 export default function ReportIssueScreen() {
   const qc = useQueryClient();
@@ -40,7 +30,7 @@ export default function ReportIssueScreen() {
   const [description, setDescription] = useState('');
   const [error, setError] = useFormError([category, description]);
   const [busy, setBusy] = useState(false);
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<IssueReport | null>(null);
 
   async function submit() {
     if (!category) return setError('Pick what the issue is about.');
@@ -48,7 +38,7 @@ export default function ReportIssueScreen() {
     setError(null);
     setBusy(true);
     try {
-      await createIssue({
+      const ticket = await createIssue({
         category,
         description: description.trim(),
         platform: Platform.OS === 'ios' ? 'IOS' : 'ANDROID',
@@ -57,7 +47,7 @@ export default function ReportIssueScreen() {
         app_version: Constants.expoConfig?.version,
       });
       void qc.invalidateQueries({ queryKey: keys.issues });
-      setSent(true);
+      setSent(ticket);
       setCategory(null);
       setDescription('');
     } catch (e) {
@@ -68,85 +58,102 @@ export default function ReportIssueScreen() {
   }
 
   return (
-    <Screen header={<StackHeader title="Report an issue" close modal />} bottomInset>
-      {sent ? (
-        <View style={styles.sent}>
-          <CircleCheck size={22} color={colors.successInk} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Txt size={14} weight="semibold" color={colors.successInk}>
-              Sent to your admin
-            </Txt>
-            <Txt size={12.5} color={colors.ink}>
-              You will get a notification when they work on it.
+    <KeyboardAvoidingView behavior="padding" style={{ flex: 1 }}>
+      <Screen header={<StackHeader title="Report an issue" />} bottomInset>
+        {sent ? (
+          <Pressable style={styles.sent} onPress={() => openTicket(sent.id)} accessibilityRole="button">
+            <CircleCheck size={22} color={colors.successInk} />
+            <View style={{ flex: 1, gap: 2 }}>
+              <Txt size={14} weight="semibold" color={colors.successInk}>
+                Ticket #{sent.ticket_no} sent to your admin
+              </Txt>
+              <Txt size={12.5} color={colors.ink}>
+                You will get a notification when they answer. Tap to open it and add more.
+              </Txt>
+            </View>
+            <ChevronRight size={18} color={colors.successInk} />
+          </Pressable>
+        ) : (
+          <View style={styles.explain}>
+            <Txt size={13} color={colors.ink}>
+              Something not working? Tell your admin here. Your phone model and app version are sent with it.
             </Txt>
           </View>
+        )}
+
+        <FieldLabel>What is it about?</FieldLabel>
+        <View style={styles.wrap}>
+          {ISSUE_CATEGORIES.map((c) => (
+            <Chip
+              key={c.value}
+              label={c.label}
+              selected={category === c.value}
+              onPress={() => {
+                setCategory(c.value);
+                setSent(null);
+              }}
+            />
+          ))}
         </View>
-      ) : (
-        <View style={styles.explain}>
-          <Txt size={13} color={colors.ink}>
-            Something not working? Tell your admin here. Your phone model and app version are sent with it.
-          </Txt>
-        </View>
-      )}
 
-      <FieldLabel>What is it about?</FieldLabel>
-      <View style={styles.wrap}>
-        {CATEGORIES.map((c) => (
-          <Chip key={c.value} label={c.label} selected={category === c.value} onPress={() => { setCategory(c.value); setSent(false); }} />
-        ))}
-      </View>
+        <FieldLabel hint={`${description.length}/2000`}>What happened?</FieldLabel>
+        <Input
+          value={description}
+          onChangeText={(t) => {
+            setDescription(t);
+            setSent(null);
+          }}
+          placeholder="For example: check-out shows an error after the selfie"
+          multiline
+          maxLength={2000}
+          style={{ minHeight: 120, textAlignVertical: 'top' }}
+        />
 
-      <FieldLabel hint={`${description.length}/2000`}>What happened?</FieldLabel>
-      <Input
-        value={description}
-        onChangeText={(t) => { setDescription(t); setSent(false); }}
-        placeholder="For example: check-out shows an error after the selfie"
-        multiline
-        maxLength={2000}
-        style={{ minHeight: 120, textAlignVertical: 'top' }}
-      />
+        <ErrorText>{error}</ErrorText>
+        <Button title="Send" size="lg" onPress={() => void submit()} loading={busy} style={{ marginTop: 20 }} />
 
-      <ErrorText>{error}</ErrorText>
-      <Button title="Send" size="lg" onPress={() => void submit()} loading={busy} style={{ marginTop: 20 }} />
-
-      <Txt size={15} weight="semibold" style={{ marginTop: 28, marginBottom: 10 }}>
-        Your reports
-      </Txt>
-      {mine.isPending ? (
-        <ActivityIndicator color={colors.primary} />
-      ) : !mine.data?.length ? (
-        <Txt size={13} color={colors.muted}>
-          You haven&apos;t reported anything yet.
+        <Txt size={15} weight="semibold" style={{ marginTop: 28, marginBottom: 10 }}>
+          Your tickets
         </Txt>
-      ) : (
-        mine.data.map((r) => (
-          <Card key={r.id} style={{ padding: 14, marginBottom: 10, gap: 6 }}>
-            <View style={styles.head}>
-              <Txt size={13.5} weight="semibold" style={{ flex: 1 }}>
-                {LABEL[r.category]}
-              </Txt>
-              <Badge label={STATUS[r.status].label} tone={STATUS[r.status].tone} dot />
-            </View>
-            <Txt size={13} color={colors.ink} numberOfLines={4}>
-              {r.description}
-            </Txt>
-            {r.admin_remark && (
-              <View style={styles.reply}>
-                <Txt size={12} weight="semibold" color={colors.muted}>
-                  {r.handled_by ? `Reply from ${r.handled_by.full_name}` : 'Reply from your admin'}
+        {mine.isPending ? (
+          <ActivityIndicator color={colors.primary} />
+        ) : !mine.data?.length ? (
+          <Txt size={13} color={colors.muted}>
+            You haven&apos;t reported anything yet.
+          </Txt>
+        ) : (
+          mine.data.map((r) => (
+            <Pressable key={r.id} onPress={() => openTicket(r.id)} accessibilityRole="button" style={({ pressed }) => pressed && { opacity: 0.7 }}>
+              <Card style={{ padding: 14, marginBottom: 10, gap: 6 }}>
+                <View style={styles.head}>
+                  <Txt size={13.5} weight="semibold" style={{ flex: 1 }} numberOfLines={1}>
+                    #{r.ticket_no} · {ISSUE_CATEGORY_LABEL[r.category]}
+                  </Txt>
+                  <Badge label={ISSUE_STATUS[r.status].label} tone={ISSUE_STATUS[r.status].tone} dot />
+                  <ChevronRight size={16} color={colors.subtle} />
+                </View>
+                <Txt size={13} color={colors.ink} numberOfLines={2}>
+                  {r.description}
                 </Txt>
-                <Txt size={13} color={colors.ink}>
-                  {r.admin_remark}
+                {r.last_message && (
+                  <View style={styles.reply}>
+                    <Txt size={12} weight="semibold" color={colors.muted}>
+                      {r.last_message.from_employee ? 'You' : (r.last_message.author?.full_name ?? 'Your admin')} · {fmtAgo(r.last_message.created_at)}
+                    </Txt>
+                    <Txt size={13} color={colors.ink} numberOfLines={2}>
+                      {r.last_message.body}
+                    </Txt>
+                  </View>
+                )}
+                <Txt size={11.5} color={colors.subtle}>
+                  Opened {fmtAgo(r.created_at)}
                 </Txt>
-              </View>
-            )}
-            <Txt size={11.5} color={colors.subtle}>
-              Sent {fmtAgo(r.created_at)}
-            </Txt>
-          </Card>
-        ))
-      )}
-    </Screen>
+              </Card>
+            </Pressable>
+          ))
+        )}
+      </Screen>
+    </KeyboardAvoidingView>
   );
 }
 

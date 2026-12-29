@@ -49,6 +49,7 @@ type Col =
   | "inSite"
   | "outSite"
   | "worked"
+  | "break"
   | "late"
   | "early"
   | "status"
@@ -65,6 +66,7 @@ const COLUMNS: { key: Col; label: string; sortable?: boolean }[] = [
   { key: "inSite", label: "In site" },
   { key: "outSite", label: "Out site" },
   { key: "worked", label: "Worked", sortable: true },
+  { key: "break", label: "Break" },
   { key: "late", label: "Late min", sortable: true },
   { key: "early", label: "Early exit min" },
   { key: "status", label: "Status", sortable: true },
@@ -330,6 +332,7 @@ function Row({ day: d, cols }: { day: AttendanceDay; cols: Col[] }) {
     inSite: <Td className="text-muted">{d.checkInSiteName ?? "–"}</Td>,
     outSite: <Td className="text-muted">{d.checkOutSiteName ?? "–"}</Td>,
     worked: <Td>{fmtMinutes(d.workedMinutes)}</Td>,
+    break: <Td className="text-muted">{fmtMinutes(d.breakMinutes)}</Td>,
     late: <Td className={late ? "text-[#a86a10]" : "text-muted"}>{d.lateMinutes || "–"}</Td>,
     early: <Td className="text-muted">{d.checkOutAt && d.earlyExitMinutes ? d.earlyExitMinutes : "–"}</Td>,
     status: (
