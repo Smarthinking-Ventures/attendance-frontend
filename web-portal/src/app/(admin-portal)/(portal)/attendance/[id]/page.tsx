@@ -18,8 +18,9 @@ import {
   Select,
   Textarea,
 } from "@/components/shared/ui";
-import { STATUS_META, StatusBadge } from "@/components/shared/ui/status";
+import { PUNCH_TYPE_META, STATUS_META, StatusBadge } from "@/components/shared/ui/status";
 import { GeoMap, type MapFence, type MapPin as GeoPin } from "@/components/shared/map/GeoMap";
+import { DayBreaksCard } from "@/components/admin-portal/attendance/BreakParts";
 import { DayFlags } from "@/components/admin-portal/attendance/DayFlags";
 import { PunchCard } from "@/components/admin-portal/attendance/PunchCard";
 import { isoFromIst, istHHmm } from "@/components/admin-portal/attendance/utils";
@@ -117,8 +118,8 @@ function DayDetail({ initial }: { initial: AttendanceDayDetailDto }) {
   const pins: GeoPin[] = dto.map.points.map((pt) => ({
     id: pt.punch_id,
     position: { lat: pt.lat, lng: pt.lng },
-    label: `${pt.punch_type === "CHECK_IN" ? "Check-in" : "Check-out"} · ${fmtTime(dto.punches.find((p) => p.id === pt.punch_id)?.server_time ?? null)}`,
-    color: pt.punch_type === "CHECK_IN" ? "#16a477" : "#173b75",
+    label: `${PUNCH_TYPE_META[pt.punch_type].label} · ${fmtTime(dto.punches.find((p) => p.id === pt.punch_id)?.server_time ?? null)}`,
+    color: PUNCH_TYPE_META[pt.punch_type].color,
     accuracyM: pt.accuracy_m,
   }));
   const center = site?.center ?? pins[0]?.position;
@@ -202,6 +203,8 @@ function DayDetail({ initial }: { initial: AttendanceDayDetailDto }) {
         </section>
       ))}
 
+      <DayBreaksCard breaks={dto.breaks ?? []} totalMinutes={dto.break_minutes} />
+
       <Card className="mt-6 overflow-hidden">
         <CardHeader
           title="Location"
@@ -209,8 +212,9 @@ function DayDetail({ initial }: { initial: AttendanceDayDetailDto }) {
           icon={<MapPin size={18} />}
           actions={
             <div className="flex items-center gap-4 text-[12.5px] text-muted">
-              <Legend color="#16a477" label="Check-in" />
-              <Legend color="#173b75" label="Check-out" />
+              {(["CHECK_IN", "CHECK_OUT", ...(dto.breaks?.length ? (["BREAK_OUT", "BREAK_IN"] as const) : [])] as const).map((t) => (
+                <Legend key={t} color={PUNCH_TYPE_META[t].color} label={PUNCH_TYPE_META[t].label} />
+              ))}
               <Legend color="#2864c5" label="Site fence" />
             </div>
           }

@@ -8,6 +8,7 @@ export * from "./auth";
 export * from "./dashboard";
 export * from "./attendance";
 export * from "./punches";
+export * from "./breaks";
 export * from "./blocked-attempts";
 export * from "./users";
 export * from "./devices";

@@ -368,7 +368,7 @@ function Centered({ children }: { children: React.ReactNode }) {
 /** ATT-09: time, site and status (On time / Late by X min). */
 function SuccessView({ res, onDone }: { res: PunchResponse; onDone: () => void }) {
   const isIn = res.punch_type === "CHECK_IN";
-  const late = res.late_minutes > 0 && res.status === "LATE";
+  const late = res.late_minutes > 0;
   return (
     <Centered>
       <span className="flex h-24 w-24 items-center justify-center rounded-full bg-success-soft">

@@ -15,14 +15,18 @@ import { prepareSelfie, sampleSelfie } from '@/lib/attendance/selfie';
 import { isDevSimulator } from '@/lib/device/integrity';
 import { fmtMinutes, fmtTime } from '@/lib/format';
 import { getPunchFix } from '@/lib/location/presence';
+import { waitForNetwork } from '@/lib/net/connection';
 import type { PunchResult, PunchType } from '@/types/api';
 
 type Step =
   | { kind: 'camera' }
   | { kind: 'review'; uri: string | null }
-  | { kind: 'sending'; uri: string | null }
+  | { kind: 'sending'; uri: string | null; again?: boolean }
   | { kind: 'done'; result: PunchResult }
-  | { kind: 'blocked'; message: string; noInternet?: boolean };
+  | { kind: 'blocked'; message: string; noAnswer?: boolean };
+
+/** Times a punch without an answer is sent again by itself. */
+const MAX_AGAIN = 2;
 
 /** M7: front camera, capture, retake, confirm; then the punch result (success or the blocked reason). */
 export default function SelfieScreen() {
@@ -57,40 +61,49 @@ export default function SelfieScreen() {
 
   async function confirm(uri: string | null) {
     setStep({ kind: 'sending', uri });
-    let fix;
-    try {
-      // Read the location now: the server refuses fixes older than 30 s.
-      fix = await getPunchFix();
-    } catch {
-      return setStep({ kind: 'blocked', message: 'Could not read your location. Turn on Location and try again.' });
-    }
     let selfie;
     try {
       selfie = uri ? await prepareSelfie(uri) : await sampleSelfie();
     } catch {
       return setStep({ kind: 'blocked', message: 'The photo could not be used. Take it again.' });
     }
-    const retryKey = unanswered.current;
-    if (retryKey) fix = { ...fix, idempotency_key: retryKey };
-    try {
-      const result = await punch(type, fix, selfie);
-      unanswered.current = null;
-      refreshAttendance();
-      setStep({ kind: 'done', result });
-    } catch (e) {
-      const err = toApiError(e);
-      refreshAttendance();
-      // Attendance is only marked with the server's answer: nothing is saved on the phone to send later.
-      if (err.code === 'NETWORK_ERROR') {
-        unanswered.current = fix.idempotency_key;
-        return setStep({ kind: 'blocked', noInternet: true, message: `Your ${punchNouns[type]} is not confirmed. Connect to the internet and try again.` });
+    for (let again = 0; ; again++) {
+      let fix;
+      try {
+        // Read the location now, for every try: the server refuses fixes older than 30 s.
+        fix = await getPunchFix();
+      } catch {
+        return setStep({ kind: 'blocked', message: 'Could not read your location. Turn on Location and try again.' });
       }
-      unanswered.current = null;
-      if (retryKey && err.code === 'CONFLICT') {
-        return setStep({ kind: 'blocked', message: `Your ${punchNouns[type]} may already be marked. Check Home before trying again.` });
+      // The same key until there is an answer: a punch the server did save is confirmed, not made twice.
+      const retryKey = unanswered.current;
+      if (retryKey) fix = { ...fix, idempotency_key: retryKey };
+      try {
+        const result = await punch(type, fix, selfie);
+        unanswered.current = null;
+        refreshAttendance();
+        return setStep({ kind: 'done', result });
+      } catch (e) {
+        const err = toApiError(e);
+        // Attendance is only marked with the server's answer: nothing is saved on the phone to send later.
+        if (err.code === 'NETWORK_ERROR') {
+          unanswered.current = fix.idempotency_key;
+          if (again < MAX_AGAIN && (await waitForNetwork(8_000))) {
+            setStep({ kind: 'sending', uri, again: true });
+            await new Promise((resolve) => setTimeout(resolve, 1_000));
+            continue;
+          }
+          refreshAttendance();
+          return setStep({ kind: 'blocked', noAnswer: true, message: `Your ${punchNouns[type]} is not confirmed. ${err.message}` });
+        }
+        refreshAttendance();
+        unanswered.current = null;
+        if (retryKey && err.code === 'CONFLICT') {
+          return setStep({ kind: 'blocked', message: `Your ${punchNouns[type]} may already be marked. Check Home before trying again.` });
+        }
+        // Blocked punches (422) carry the reason the employee should see, for example the BRD 10.4 face messages.
+        return setStep({ kind: 'blocked', message: errorMessage(err) });
       }
-      // Blocked punches (422) carry the reason the employee should see, for example the BRD 10.4 face messages.
-      setStep({ kind: 'blocked', message: errorMessage(err) });
     }
   }
 
@@ -129,8 +142,8 @@ export default function SelfieScreen() {
         ) : step.kind === 'blocked' ? (
           <Result
             tone="red"
-            icon={step.noInternet ? <WifiOff size={44} color={colors.danger} /> : <ShieldAlert size={44} color={colors.danger} />}
-            title={step.noInternet ? 'No internet connection' : 'Punch blocked'}
+            icon={step.noAnswer ? <WifiOff size={44} color={colors.danger} /> : <ShieldAlert size={44} color={colors.danger} />}
+            title={step.noAnswer ? 'Not confirmed yet' : 'Punch blocked'}
             text={step.message}
             action={
               <View style={{ alignSelf: 'stretch', gap: 10 }}>
@@ -167,7 +180,7 @@ export default function SelfieScreen() {
                 <View style={styles.sending}>
                   <ActivityIndicator size="large" color="#fff" />
                   <Txt size={14} weight="medium" color="#fff" style={{ marginTop: 12 }}>
-                    Checking your face and location…
+                    {step.again ? 'The connection is weak. Trying again…' : 'Checking your face and location…'}
                   </Txt>
                 </View>
               )}

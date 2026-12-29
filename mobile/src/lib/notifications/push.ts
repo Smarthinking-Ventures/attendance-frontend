@@ -2,7 +2,7 @@ import * as Device from 'expo-device';
 import * as Notifications from 'expo-notifications';
 import { AndroidImportance } from 'expo-notifications';
 import { useEffect } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { api } from '@/lib/api/client';
 import { useAuthStore } from '@/stores/auth-store';
@@ -35,13 +35,13 @@ async function sendToken(token: string) {
  * Android only for now: on iOS the native token is an APNs token, which needs an Apple push key in Firebase first.
  * Needs a development build (remote push is not available in Expo Go). Errors are swallowed: push is optional.
  */
-async function register(): Promise<void> {
-  const token = await deviceToken();
+async function register(ask: boolean): Promise<void> {
+  const token = await deviceToken({ ask });
   if (token) await sendToken(token);
 }
 
-/** This phone's FCM token after asking for permission, or null (iOS, simulator, permission refused). */
-async function deviceToken(timeoutMs?: number): Promise<string | null> {
+/** This phone's FCM token, asking for permission first when `ask`; null on iOS, a simulator or without permission. */
+async function deviceToken({ ask, timeoutMs }: { ask: boolean; timeoutMs?: number }): Promise<string | null> {
   if (Platform.OS !== 'android' || !Device.isDevice) return null;
   // Android 13+: the permission prompt only appears once a channel exists.
   await Notifications.setNotificationChannelAsync(DEFAULT_CHANNEL_ID, {
@@ -50,7 +50,7 @@ async function deviceToken(timeoutMs?: number): Promise<string | null> {
     vibrationPattern: [0, 250, 250, 250],
   });
   let { status } = await Notifications.getPermissionsAsync();
-  if (status !== 'granted') status = (await Notifications.requestPermissionsAsync()).status;
+  if (status !== 'granted' && ask) status = (await Notifications.requestPermissionsAsync()).status;
   if (status !== 'granted') return null;
   const fetching = Notifications.getDevicePushTokenAsync().then((t) => (typeof t.data === 'string' ? t.data : null));
   if (!timeoutMs) return fetching;
@@ -63,7 +63,7 @@ async function deviceToken(timeoutMs?: number): Promise<string | null> {
  */
 export async function signInPushToken(): Promise<string | null> {
   try {
-    return await deviceToken(4000);
+    return await deviceToken({ ask: true, timeoutMs: 4000 });
   } catch {
     return null;
   }
@@ -85,11 +85,19 @@ export function usePushRegistration() {
       lastSent = null;
       return;
     }
-    register().catch((err) => console.warn('Push registration failed', err));
+    register(true).catch((err) => console.warn('Push registration failed', err));
+    // Back in the app, perhaps from Settings where notifications were just turned on. Never asks: a dialog also counts
+    // as leaving and coming back.
+    const resumed = AppState.addEventListener('change', (s) => {
+      if (s === 'active') register(false).catch(() => undefined);
+    });
     // FCM can rotate the token; keep the backend current.
     const rotated = Notifications.addPushTokenListener((token) => {
       if (typeof token.data === 'string') sendToken(token.data).catch(() => undefined);
     });
-    return () => rotated.remove();
+    return () => {
+      resumed.remove();
+      rotated.remove();
+    };
   }, [signedIn, approved]);
 }

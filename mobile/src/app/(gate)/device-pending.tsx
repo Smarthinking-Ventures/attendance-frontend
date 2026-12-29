@@ -6,15 +6,16 @@ import { StyleSheet, View } from 'react-native';
 import { AuthLayout } from '@/components/app/AuthLayout';
 import { Button, Card, ErrorText, Row, Txt } from '@/components/ui';
 import { colors } from '@/constants/theme';
-import { getMe } from '@/lib/api/endpoints';
 import { errorMessage } from '@/lib/api/errors';
+import { useMe } from '@/lib/api/queries';
 import { signOut } from '@/lib/auth/sign-out';
 import { nextRoute } from '@/lib/auth/next-route';
 import { getDeviceInfo } from '@/lib/device/integrity';
+import { useLiveUpdates } from '@/lib/live/updates';
 import { useAuthStore } from '@/stores/auth-store';
 import type { DeviceInfo } from '@/types/api';
 
-/** M4: Device pending. Shown until an admin approves this phone; Refresh asks the server again. */
+/** M4: Device pending. Shown until an admin approves this phone, then goes on by itself; Refresh asks the server again. */
 export default function DevicePendingScreen() {
   const status = useAuthStore((s) => s.deviceStatus);
   const name = useAuthStore((s) => s.user?.full_name ?? '');
@@ -28,19 +29,27 @@ export default function DevicePendingScreen() {
     void getDeviceInfo().then(setDevice);
   }, []);
 
+  useLiveUpdates();
+  const meQ = useMe();
+  const me = meQ.data;
+  useEffect(() => {
+    if (me?.device_status !== 'APPROVED') return;
+    let left = false;
+    void nextRoute(me).then((to) => {
+      if (!left) router.replace(to);
+    });
+    return () => {
+      left = true;
+    };
+  }, [me]);
+
   async function refresh() {
     setBusy(true);
     setError(null);
-    try {
-      const me = await getMe();
-      useAuthStore.getState().setMe(me);
-      if (me.device_status === 'APPROVED') return router.replace(await nextRoute(me));
-      setChecked(true);
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      setBusy(false);
-    }
+    const res = await meQ.refetch();
+    if (res.error) setError(errorMessage(res.error));
+    else setChecked(res.data?.device_status !== 'APPROVED');
+    setBusy(false);
   }
 
   return (

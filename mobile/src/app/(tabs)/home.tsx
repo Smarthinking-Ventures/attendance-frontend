@@ -1,11 +1,11 @@
-import { useNetworkState } from 'expo-network';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import { CalendarCheck2, CalendarClock, Camera, ChevronRight, Coffee, LifeBuoy, LogIn, LogOut, MapPin, PartyPopper, Plane, Timer, WifiOff } from 'lucide-react-native';
-import { useState } from 'react';
+import { CalendarCheck2, CalendarClock, Camera, ChevronRight, Clock3, Coffee, LifeBuoy, LogIn, LogOut, MapPin, PartyPopper, Plane, Timer, TreePalm } from 'lucide-react-native';
+import { type ReactNode, useState } from 'react';
 import { ActivityIndicator, Pressable, RefreshControl, StyleSheet, View, useWindowDimensions } from 'react-native';
 
 import { AppHeader } from '@/components/app/AppHeader';
+import { BreakTimer } from '@/components/app/BreakTimer';
 import { FaceCard } from '@/components/app/FaceCard';
 import { LocationBanner } from '@/components/app/LocationBanner';
 import { Badge, Button, Card, CardHeader, Grid2, KpiCard, Screen, StatusBadge, Txt } from '@/components/ui';
@@ -14,10 +14,18 @@ import { useNow } from '@/hooks/use-now';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { sendClientEvent } from '@/lib/api/endpoints';
 import { errorMessage } from '@/lib/api/errors';
-import { useMonth, useToday, useTravelRequests } from '@/lib/api/queries';
-import { fmtDate, fmtHm, fmtLongDate, fmtMinutes, fmtTime, fmtWeekday, greeting, todayYmd } from '@/lib/format';
+import { useLeaveRequests, useMonth, useToday, useTravelRequests } from '@/lib/api/queries';
+import { monthHours, workedToday } from '@/lib/attendance/hours';
+import { fmtDate, fmtHm, fmtLongDate, fmtMinutes, fmtTime, fmtTotal, fmtWeekday, greeting, lateDays, todayYmd } from '@/lib/format';
 import { usePresence } from '@/lib/location/presence';
+import { useConnection } from '@/lib/net/connection';
 import { useAuthStore } from '@/stores/auth-store';
+
+const LEAVE_INK = '#0B6F83';
+const LEAVE_SOFT = '#E0F3F6';
+
+/** Opens Requests on one of its tabs. */
+const openRequests = (tab: 'leave' | 'travel') => router.navigate({ pathname: '/requests', params: { tab } });
 
 /** M6: Home. Shift card, location status, big Check-In / Check-Out button, break, today's times and KPIs. */
 export default function HomeScreen() {
@@ -26,14 +34,16 @@ export default function HomeScreen() {
   const date = today?.date ?? todayYmd();
   const monthQ = useMonth(date.slice(0, 7));
   const travelQ = useTravelRequests();
-  const pull = usePullRefresh(() => Promise.all([todayQ.refetch(), monthQ.refetch(), travelQ.refetch()]));
+  const leaveQ = useLeaveRequests();
+  const pull = usePullRefresh(() => Promise.all([todayQ.refetch(), monthQ.refetch(), travelQ.refetch(), leaveQ.refetch()]));
+  // Today's approved leave: its type, last day, and whether it is a half day.
+  const leave = (leaveQ.data ?? []).find((r) => r.status === 'APPROVED' && r.from_date <= date && r.to_date >= date);
   // The next trip still waiting for the admin, or approved for a later day.
   const nextTrip = (travelQ.data ?? [])
     .filter((t) => t.end_date >= date && (t.status === 'PENDING' || (t.status === 'APPROVED' && t.start_date > date)))
     .sort((a, b) => a.start_date.localeCompare(b.start_date))[0];
   const name = useAuthStore((s) => s.user?.full_name ?? '');
-  const net = useNetworkState();
-  const offline = net.isConnected === false || net.isInternetReachable === false;
+  const offline = useConnection((s) => s.offline);
   const { presence, retry } = usePresence(today);
   const now = useNow(15_000);
   const [hint, setHint] = useState<string | null>(null);
@@ -54,22 +64,21 @@ export default function HomeScreen() {
   const onLeave = today?.state === 'ON_LEAVE';
   const lateMinutes = today?.late_minutes ?? 0;
   const breakMin = today?.break_minutes ?? 0;
-  const awayMin = today?.away_minutes ?? 0;
-  const worked = checkedIn && checkInAt ? Math.max(today?.worked_minutes ?? 0, Math.round((now - +new Date(checkInAt)) / 60_000) - breakMin - awayMin) : (today?.worked_minutes ?? 0);
+  const worked = workedToday(today, todayQ.dataUpdatedAt, now);
   const tracked = useAuthStore((s) => s.me?.is_attendance_tracked ?? true);
   // Without an approved face the server refuses every punch.
   const face = tracked && today?.face_verification?.required && today.face_verification.status !== 'ACTIVE' ? today.face_verification : null;
   // Only a phone with no connection at all is stopped here: some office networks look "unreachable" but do work.
-  const noNetwork = net.isConnected === false;
-  const canPunch = presence.kind === 'inside' && !face && !noNetwork;
+  const canPunch = presence.kind === 'inside' && !face && !offline;
   const shift = today?.shift;
   const month = monthQ.data;
+  const hours = month && monthHours(month, today, worked);
   const recent = [...(month?.days ?? [])].filter((d) => d.date < date).reverse().slice(0, 5);
   // The button fits narrow phones (≈ 45% of the width) and stops growing on big screens.
   const size = Math.round(Math.min(184, Math.max(148, Math.min(width, MAX_CONTENT_WIDTH) * 0.46)));
 
   function blockedHint() {
-    if (noNetwork) return `Connect to the internet to ${checkedIn ? 'check out' : 'check in'}.`;
+    if (offline) return `Connect to the internet to ${checkedIn ? 'check out' : 'check in'}.`;
     if (face) return face.status === 'PENDING' ? 'You can check in after an admin approves your face photos.' : 'Verify your face first.';
     switch (presence.kind) {
       case 'off':
@@ -132,43 +141,47 @@ export default function HomeScreen() {
         {fmtLongDate(date)}
       </Txt>
 
-      {offline && (
-        <View style={styles.offline}>
-          <WifiOff size={18} color={colors.navy} />
-          <Txt size={13} weight="medium" color={colors.navy} style={{ flex: 1 }}>
-            No internet connection. Connect to check in or check out.
-          </Txt>
-        </View>
+      {(onLeave || leave) && (
+        <DayBanner
+          icon={(c) => <TreePalm size={18} color={c} />}
+          color={LEAVE_INK}
+          background={LEAVE_SOFT}
+          title={leave?.is_half_day ? `Half-day leave today (${leave.half_day_part === 'FIRST_HALF' ? 'first' : 'second'} half)` : "You're on leave today"}
+          text={leave ? `${leave.leave_type.name}${leave.to_date > date ? ` until ${fmtDate(leave.to_date)}` : ''}` : 'No check-in needed.'}
+          onPress={() => openRequests('leave')}
+        />
+      )}
+
+      {today?.holiday && (
+        <DayBanner
+          icon={(c) => <PartyPopper size={18} color={c} />}
+          color={colors.primary}
+          background={colors.primarySoft}
+          title={`Today is a holiday: ${today.holiday.name}`}
+          text={checkInAt || onLeave ? 'Enjoy the day.' : 'Check in only if you are working today.'}
+        />
       )}
 
       {today?.travel && (
-        <Pressable onPress={() => router.navigate('/requests')} style={styles.trip}>
-          <Plane size={18} color={colors.purple} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Txt size={13} weight="semibold" color={colors.purple}>
-              On travel to {today.travel.places.map((p) => p.name).join(', ')}
-            </Txt>
-            <Txt size={12.5} color={colors.ink} numberOfLines={2}>
-              Approved{today.travel.start_date !== today.travel.end_date ? ` until ${fmtDate(today.travel.end_date)}` : ' for today'}. You can check in there.
-            </Txt>
-          </View>
-          <ChevronRight size={16} color={colors.purple} />
-        </Pressable>
+        <DayBanner
+          icon={(c) => <Plane size={18} color={c} />}
+          color={colors.purple}
+          background={colors.purpleSoft}
+          title={`You're travelling today: ${today.travel.places.map((p) => p.name).join(', ')}`}
+          text={`Approved${today.travel.start_date !== today.travel.end_date ? ` until ${fmtDate(today.travel.end_date)}` : ' for today'}. You can check in there.`}
+          onPress={() => openRequests('travel')}
+        />
       )}
 
       {nextTrip && (
-        <Pressable onPress={() => router.navigate('/requests')} style={[styles.trip, nextTrip.status === 'PENDING' && styles.tripPending]}>
-          <Plane size={18} color={nextTrip.status === 'PENDING' ? colors.warningInk : colors.purple} />
-          <View style={{ flex: 1, gap: 2 }}>
-            <Txt size={13} weight="semibold" color={nextTrip.status === 'PENDING' ? colors.warningInk : colors.purple}>
-              {nextTrip.status === 'PENDING' ? 'Travel request waiting for your admin' : 'Travel approved'}
-            </Txt>
-            <Txt size={12.5} color={colors.ink} numberOfLines={2}>
-              {nextTrip.destinations.map((d) => d.name).join(', ')} · {nextTrip.start_date === date ? 'today' : fmtLongDate(nextTrip.start_date)}
-            </Txt>
-          </View>
-          <ChevronRight size={16} color={colors.muted} />
-        </Pressable>
+        <DayBanner
+          icon={(c) => <Plane size={18} color={c} />}
+          color={nextTrip.status === 'PENDING' ? colors.warningInk : colors.purple}
+          background={nextTrip.status === 'PENDING' ? colors.warningSoft : colors.purpleSoft}
+          title={nextTrip.status === 'PENDING' ? 'Travel request waiting for your admin' : 'Travel approved'}
+          text={`${nextTrip.destinations.map((d) => d.name).join(', ')} · ${nextTrip.start_date === date ? 'today' : fmtLongDate(nextTrip.start_date)}`}
+          onPress={() => openRequests('travel')}
+        />
       )}
 
       {!today?.travel && !nextTrip && (
@@ -238,23 +251,23 @@ export default function HomeScreen() {
 
             {onLeave ? (
               <View style={{ alignItems: 'center', paddingVertical: 24 }}>
-                <View style={[styles.doneIcon, { backgroundColor: '#E0F3F6' }]}>
-                  <Plane size={28} color="#0E8FA8" />
+                <View style={[styles.doneIcon, { backgroundColor: LEAVE_SOFT }]}>
+                  <TreePalm size={28} color={LEAVE_INK} />
                 </View>
                 <Txt size={18} weight="semibold" style={{ marginTop: 12 }}>
-                  You&apos;re on leave today
+                  No check-in needed today
                 </Txt>
                 <Txt size={13} color={colors.muted} style={{ marginTop: 4 }}>
-                  Enjoy your day off. No check-in needed.
+                  Enjoy your day off.
                 </Txt>
               </View>
             ) : (
               <>
-                {(today.is_week_off || today.holiday) && !checkInAt && (
+                {today.is_week_off && !today.holiday && !checkInAt && (
                   <View style={{ flexDirection: 'row', gap: 8, alignItems: 'center' }}>
                     <Coffee size={16} color={colors.muted} />
                     <Txt size={13} color={colors.muted} style={{ flex: 1 }}>
-                      {today.holiday ? `Today is a holiday (${today.holiday.name}).` : 'Today is your week off.'} Check in only if you are working today.
+                      Today is your week off. Check in only if you are working today.
                     </Txt>
                   </View>
                 )}
@@ -308,7 +321,7 @@ export default function HomeScreen() {
                           : "You haven't checked in yet"}
                     </Txt>
                     <Txt size={13} color={hint ? colors.danger : colors.muted} style={{ marginTop: 4, textAlign: 'center', maxWidth: 300 }}>
-                      {hint ?? (canPunch ? `Tap the button to take your selfie and ${checkedIn ? 'check out' : 'check in'}.` : noNetwork ? blockedHint() : 'The button turns on when you are inside your site.')}
+                      {hint ?? (canPunch ? `Tap the button to take your selfie and ${checkedIn ? 'check out' : 'check in'}.` : offline ? blockedHint() : 'The button turns on when you are inside your site.')}
                     </Txt>
                     {checkedIn && presence.kind === 'inside' && (
                       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 }}>
@@ -318,6 +331,7 @@ export default function HomeScreen() {
                         </Txt>
                       </View>
                     )}
+                    {onBreak && <BreakTimer today={today} fetchedAt={todayQ.dataUpdatedAt} />}
                     {checkedIn && (
                       <Button
                         title={onBreak ? 'End break' : 'Start break'}
@@ -355,16 +369,24 @@ export default function HomeScreen() {
           <KpiCard
             label="Worked today"
             value={fmtMinutes(worked)}
-            sub={checkedIn ? (breakMin ? `Live · ${fmtMinutes(breakMin)} break` : 'Live, updates every minute') : 'Hours on site'}
+            sub={onBreak ? 'Paused while on break' : checkedIn ? (breakMin ? `Live · ${fmtMinutes(breakMin)} break` : 'Live, updates every minute') : 'Hours on site'}
             icon={(c) => <Timer size={17} color={c} />}
             tone="blue"
           />
           <KpiCard
             label="This month"
             value={month ? `${month.summary.present + month.summary.late} day${month.summary.present + month.summary.late === 1 ? '' : 's'}` : '–'}
-            sub={month ? `${month.summary.late} late · ${month.summary.absent} absent` : 'Loading…'}
+            sub={month ? `${lateDays(month.days)} late · ${month.summary.absent} absent` : 'Loading…'}
             icon={(c) => <CalendarCheck2 size={17} color={c} />}
             tone="purple"
+          />
+          <KpiCard
+            label="Hours this month"
+            value={hours ? fmtTotal(hours.minutes) : '–'}
+            sub={hours ? `${hours.days} day${hours.days === 1 ? '' : 's'} worked · breaks not included` : monthQ.isError ? 'Could not load' : 'Loading…'}
+            icon={(c) => <Clock3 size={17} color={c} />}
+            tone="blue"
+            style={{ flexBasis: '100%' }}
           />
         </Grid2>
       </View>
@@ -430,12 +452,28 @@ export default function HomeScreen() {
   );
 }
 
+/** One line about today above the attendance card: leave, holiday or travel. With onPress it opens the details. */
+function DayBanner({ icon, color, background, title, text, onPress }: { icon: (color: string) => ReactNode; color: string; background: string; title: string; text: string; onPress?: () => void }) {
+  return (
+    <Pressable onPress={onPress} disabled={!onPress} accessibilityRole={onPress ? 'button' : 'text'} style={[styles.banner, { backgroundColor: background }]}>
+      {icon(color)}
+      <View style={{ flex: 1, gap: 2 }}>
+        <Txt size={13} weight="semibold" color={color}>
+          {title}
+        </Txt>
+        <Txt size={12.5} color={colors.ink} numberOfLines={2}>
+          {text}
+        </Txt>
+      </View>
+      {onPress && <ChevronRight size={16} color={color} />}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  trip: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.purpleSoft, borderRadius: radius.lg, padding: 14, marginBottom: 12 },
-  tripPending: { backgroundColor: colors.warningSoft },
+  banner: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radius.lg, padding: 14, marginBottom: 12 },
   report: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, paddingVertical: 14, marginTop: 4 },
   travelAsk: { flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.line, borderRadius: radius.lg, padding: 14, marginBottom: 12 },
-  offline: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: '#E3E9F3', borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 11, marginBottom: 12 },
   shift: { flexDirection: 'row', alignItems: 'center', gap: 12, borderRadius: radius.md, paddingHorizontal: 14, paddingVertical: 12 },
   shiftIcon: { width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.15)', alignItems: 'center', justifyContent: 'center' },
   punch: { alignItems: 'center', justifyContent: 'center' },

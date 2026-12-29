@@ -1,6 +1,7 @@
 /** Attendance-day payloads (BRD 7.6). Used by W3 Attendance list and W4 Attendance day. */
 
 import type { AttendanceStatus, DateRangeQuery, Id, IsoDate, IsoDateTime, ListQuery, PunchType, SiteRef } from "./common";
+import type { DayBreakDto } from "./breaks";
 import type { Platform, PunchReview, PunchSource } from "@/lib/types";
 
 /* ---------- GET /attendance ---------- */
@@ -76,6 +77,7 @@ export interface AttendanceDayDetailDto extends AttendanceDayDto {
   is_finalized: boolean;
   /** Minutes checked out between sessions (check out, then check in again). Not worked. */
   away_minutes?: number;
+  breaks: DayBreakDto[];
   punches: AttendanceDayPunchDto[];
   map: {
     sites: { id: Id; lat: number; lng: number; polygon: { lat: number; lng: number }[] | null }[];

@@ -13,6 +13,7 @@ import { PageHeader } from "@/components/shared/layout/PageHeader";
 import { GeoMap } from "@/components/shared/map/GeoMap";
 import { Badge, Card, CardHeader, EmptyState, KpiCard, LinkButton, Table, Td, Th, Tr } from "@/components/shared/ui";
 import { StatusBadge } from "@/components/shared/ui/status";
+import { lateDays } from "@/lib/api/me";
 import { cn } from "@/lib/cn";
 import { presenceOf, useLiveLocation } from "@/lib/user-portal/location";
 import { clientEvent, getMonth, getToday } from "@/lib/user-portal/api";
@@ -127,7 +128,7 @@ function EmployeeHomeScreen() {
         <KpiCard
           label="This month"
           value={summary ? `${summary.present + summary.late} ${summary.present + summary.late === 1 ? "day" : "days"}` : "–"}
-          sub={summary ? `${summary.late} late · ${summary.absent} absent · ${fmtMinutes(summary.total_minutes)}` : "Loading…"}
+          sub={summary ? `${lateDays(monthData?.days ?? [])} late · ${summary.absent} absent · ${fmtMinutes(summary.total_minutes)}` : "Loading…"}
           icon={<CalendarCheck2 size={18} />}
           tone="purple"
         />
@@ -289,8 +290,8 @@ function EmployeeHomeScreen() {
                     {d.is_auto_checkout && <span className="ml-2 text-[11.5px] text-st-missed">auto</span>}
                   </Td>
                   <Td>{fmtMinutes(d.worked_minutes)}</Td>
-                  <Td className={d.late_minutes && d.status === "LATE" ? "text-[#a86a10]" : "text-muted"}>
-                    {d.late_minutes && d.status === "LATE" ? `${d.late_minutes} min` : "–"}
+                  <Td className={d.late_minutes ? "text-[#a86a10]" : "text-muted"}>
+                    {d.late_minutes ? `${d.late_minutes} min` : "–"}
                   </Td>
                 </Tr>
               ))}

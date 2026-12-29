@@ -6,6 +6,7 @@ import { StatusBar } from 'expo-status-bar';
 import { useEffect } from 'react';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { ConnectionBar } from '@/components/app/ConnectionBar';
 import { LocationLock } from '@/components/app/LocationLock';
 import { colors } from '@/constants/theme';
 import { queryClient } from '@/lib/api/query-client';
@@ -38,9 +39,11 @@ export default function RootLayout() {
           <Stack.Screen name="leave/apply" options={{ presentation: 'modal' }} />
           <Stack.Screen name="regularization/new" options={{ presentation: 'modal' }} />
           <Stack.Screen name="travel/new" options={{ presentation: 'modal' }} />
-          <Stack.Screen name="issue/report" options={{ presentation: 'modal' }} />
+          <Stack.Screen name="issue/report" />
+          <Stack.Screen name="issue/[id]" />
           <Stack.Screen name="blocked" options={{ gestureEnabled: false }} />
         </Stack>
+        <ConnectionBar />
         <LocationLock />
       </QueryClientProvider>
     </SafeAreaProvider>

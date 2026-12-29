@@ -68,8 +68,10 @@ export default function SplashScreen() {
     } catch (e) {
       const err = toApiError(e);
       if (err.code === 'APP_UPDATE_REQUIRED') return router.replace({ pathname: '/blocked', params: { reason: 'update' } });
-      // No internet: open Home with what we have, so a checked-in employee's location readings go on.
-      if (err.code === 'NETWORK_ERROR' && useAuthStore.getState().accessToken) {
+      // No answer, or a problem on the server: open Home with what we have, so a checked-in employee's location readings
+      // go on. Only the server saying that the session is over signs out.
+      const over = err.status === 401 || err.status === 403 || err.status === 404;
+      if (!over && useAuthStore.getState().accessToken) {
         await restoreToday();
         return router.replace('/home');
       }

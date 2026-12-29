@@ -44,7 +44,7 @@ export default function NewCorrectionScreen() {
   const [siteId, setSiteId] = useState<string | null>(null);
   const [reason, setReason] = useState('');
   const [sheet, setSheet] = useState<null | 'date' | 'in' | 'out'>(null);
-  const [month, setMonth] = useState((params.date ?? today).slice(0, 7));
+  const [month, setMonth] = useState((params.date ?? addDays(today, -1)).slice(0, 7)); // yesterday: on the 1st, this month has no day to correct
   const [error, setError] = useFormError([date, type, checkIn, checkOut, siteId, reason]);
   const [busy, setBusy] = useState(false);
 

@@ -1,16 +1,17 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { CalendarPlus, ChevronRight, ClipboardPen, FileClock, MapPin, Paperclip, Plane, PlaneTakeoff } from 'lucide-react-native';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, Alert, Linking, Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 
 import { AppHeader } from '@/components/app/AppHeader';
+import { PhotoPreview } from '@/components/app/PhotoViewer';
 import { BottomSheet, Button, Card, CardHeader, EmptyState, ErrorText, PageTitle, RequestBadge, Row, Screen, Segmented, Txt } from '@/components/ui';
 import { regTypeLabels } from '@/constants/labels';
 import { colors, radius, shadow } from '@/constants/theme';
 import { cancelLeave, cancelTravelRequest, getSignedUrl } from '@/lib/api/endpoints';
 import { errorMessage } from '@/lib/api/errors';
-import { keys, useLeaveBalances, useLeaveRequests, useRegularizations, useTravelRequests } from '@/lib/api/queries';
+import { keys, refreshAttendance, useLeaveBalances, useLeaveRequests, useRegularizations, useTravelRequests } from '@/lib/api/queries';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { fmtDate, fmtLongDate, fmtTime, todayYmd, toYmd } from '@/lib/format';
 import type { LeaveRequest, Regularization, TravelRequest } from '@/types/api';
@@ -19,9 +20,22 @@ const range = (r: LeaveRequest) => (r.from_date === r.to_date ? fmtDate(r.from_d
 const daysLabel = (n: number) => `${n} day${n === 1 ? '' : 's'}`;
 const half = (r: LeaveRequest) => (r.half_day_part === 'FIRST_HALF' ? 'first' : 'second');
 
+type Tab = 'leave' | 'corrections' | 'travel';
+const isTab = (v: unknown): v is Tab => v === 'leave' || v === 'corrections' || v === 'travel';
+
 /** Phase 2: Leave home (balances + list) and Regularization list, with Apply / New buttons. */
 export default function RequestsScreen() {
-  const [tab, setTab] = useState<'leave' | 'corrections' | 'travel'>('leave');
+  const { tab: linked } = useLocalSearchParams<{ tab?: string }>();
+  const [tab, setTab] = useState<Tab>(isTab(linked) ? linked : 'leave');
+  // Opened from Home or a notification: show that tab once, then clear it from the URL.
+  const [seen, setSeen] = useState(linked);
+  if (linked !== seen) {
+    setSeen(linked);
+    if (isTab(linked)) setTab(linked);
+  }
+  useEffect(() => {
+    if (linked) router.setParams({ tab: undefined });
+  }, [linked]);
   const year = new Date().getFullYear();
   const balances = useLeaveBalances(year);
   const requests = useLeaveRequests();
@@ -55,12 +69,16 @@ export default function RequestsScreen() {
   );
 }
 
+/** The open request as the server has it now: a decision made meanwhile shows in the open sheet too. */
+const latest = <T extends { id: string }>(opened: T | null, items: T[]) => opened && (items.find((x) => x.id === opened.id) ?? opened);
+
 function LeaveTab({ year }: { year: number }) {
   const balancesQ = useLeaveBalances(year);
   const requestsQ = useLeaveRequests();
   const balances = (balancesQ.data ?? []).filter((b) => b.leave_type.is_active && (b.leave_type.yearly_quota > 0 || b.balance !== 0));
   const requests = requestsQ.data ?? [];
-  const [open, setOpen] = useState<LeaveRequest | null>(null);
+  const [opened, setOpen] = useState<LeaveRequest | null>(null);
+  const open = latest(opened, requests);
 
   return (
     <>
@@ -69,7 +87,7 @@ function LeaveTab({ year }: { year: number }) {
       </Txt>
       {balancesQ.isLoading ? (
         <ActivityIndicator color={colors.primary} style={{ paddingVertical: 24 }} />
-      ) : balancesQ.isError ? (
+      ) : balancesQ.isError && !balancesQ.data ? (
         <ErrorText>{errorMessage(balancesQ.error)}</ErrorText>
       ) : balances.length === 0 ? (
         <Txt size={13} color={colors.muted}>
@@ -137,6 +155,8 @@ function LeaveTab({ year }: { year: number }) {
   );
 }
 
+const isPdf = (key: string) => /\.pdf$/i.test(key);
+
 function LeaveSheet({ request: r, onClose }: { request: LeaveRequest | null; onClose: () => void }) {
   const qc = useQueryClient();
   const [error, setError] = useState<string | null>(null);
@@ -145,10 +165,13 @@ function LeaveSheet({ request: r, onClose }: { request: LeaveRequest | null; onC
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.leaveRequests });
       void qc.invalidateQueries({ queryKey: ['leave-balances'] });
+      refreshAttendance(); // Home shows today's leave
       onClose();
     },
     onError: (e) => setError(errorMessage(e)),
   });
+  const photo = r?.attachment_key && !isPdf(r.attachment_key) ? r.attachment_key : null;
+  const pdf = r?.attachment_key && !photo ? r.attachment_key : null;
   const cancellable = !!r && (r.status === 'PENDING' || (r.status === 'APPROVED' && r.from_date > todayYmd()));
 
   function confirmCancel() {
@@ -160,6 +183,7 @@ function LeaveSheet({ request: r, onClose }: { request: LeaveRequest | null; onC
   }
 
   async function openAttachment(key: string) {
+    // Only for a PDF, which goes to the phone's PDF viewer. Photos are shown in the sheet.
     try {
       const { url } = await getSignedUrl(key);
       if (url) await Linking.openURL(url);
@@ -186,23 +210,24 @@ function LeaveSheet({ request: r, onClose }: { request: LeaveRequest | null; onC
             <Row label="To" value={fmtLongDate(r.to_date)} />
             <Row label="Days" value={r.is_half_day ? `0.5 (${half(r)} half)` : String(r.days)} />
             <Row label="Applied on" value={fmtDate(toYmd(new Date(r.created_at)))} />
-            <Row label="Reason" value={r.reason} last={!r.approver && !r.attachment_key} />
-            {r.attachment_key && (
+            <Row label="Reason" value={r.reason} last={!r.approver && !pdf} />
+            {pdf && (
               <Row
                 icon={<Paperclip size={16} color={colors.subtle} />}
                 label="Attachment"
                 value={
                   <Txt size={13.5} weight="semibold" color={colors.primary}>
-                    Open
+                    Open PDF
                   </Txt>
                 }
-                onPress={() => void openAttachment(r.attachment_key!)}
+                onPress={() => void openAttachment(pdf)}
                 last={!r.approver}
               />
             )}
             {r.approver && <Row label={r.status === 'REJECTED' ? 'Rejected by' : 'Decided by'} value={r.approver.fullName} last={!r.approver_remark} />}
             {r.approver_remark && <Row label="Remark" value={r.approver_remark} last />}
           </View>
+          {photo && <PhotoPreview key={photo} photoKey={photo} title="Attachment" />}
           <ErrorText>{error}</ErrorText>
         </View>
       )}
@@ -213,7 +238,8 @@ function LeaveSheet({ request: r, onClose }: { request: LeaveRequest | null; onC
 function CorrectionsTab() {
   const q = useRegularizations();
   const items = q.data ?? [];
-  const [open, setOpen] = useState<Regularization | null>(null);
+  const [opened, setOpen] = useState<Regularization | null>(null);
+  const open = latest(opened, items);
   return (
     <>
       <View style={styles.explain}>
@@ -276,7 +302,8 @@ const placeSub = (d: TravelRequest['destinations'][number]) =>
 function TravelTab() {
   const q = useTravelRequests();
   const items = q.data ?? [];
-  const [open, setOpen] = useState<TravelRequest | null>(null);
+  const [opened, setOpen] = useState<TravelRequest | null>(null);
+  const open = latest(opened, items);
   return (
     <>
       <View style={styles.explain}>
@@ -291,7 +318,7 @@ function TravelTab() {
         <CardHeader title="My trips" subtitle={`${items.length} request${items.length === 1 ? '' : 's'}`} icon={<Plane size={18} color={colors.primary} />} />
         {q.isLoading ? (
           <ActivityIndicator color={colors.primary} style={{ padding: 24 }} />
-        ) : q.isError ? (
+        ) : q.isError && !q.data ? (
           <View style={{ padding: 16 }}>
             <ErrorText>{errorMessage(q.error)}</ErrorText>
           </View>
@@ -328,6 +355,7 @@ function TravelSheet({ trip: t, onClose }: { trip: TravelRequest | null; onClose
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: keys.travel });
       void qc.invalidateQueries({ queryKey: keys.travelToday });
+      refreshAttendance(); // Home shows today's trip
       onClose();
     },
     onError: (e) => setError(errorMessage(e)),
