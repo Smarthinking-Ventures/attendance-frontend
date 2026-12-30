@@ -34,7 +34,7 @@ async function loadBalances(year: number) {
 /** Leave balances: days left per employee; HR can change a balance (half-day steps) with a reason. */
 export default function LeaveBalancesPage() {
   const admin = useCurrentAdmin();
-  const canAdjust = admin.role === "SUPER_ADMIN" || admin.role === "ADMIN";
+  const canAdjust = admin.role !== "EMPLOYEE";
   const help = helpStore.use();
   const thisYear = currentLeaveYear();
   const years = [thisYear, thisYear - 1];

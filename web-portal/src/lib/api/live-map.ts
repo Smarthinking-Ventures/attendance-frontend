@@ -79,4 +79,5 @@ export interface RouteResponse {
   check_out_at?: IsoDateTime | null;
   travel: LiveTravelDto | null;
   points: RoutePointDto[];
+  ping_interval_min?: number;
 }

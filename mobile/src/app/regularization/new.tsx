@@ -2,13 +2,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { CalendarDays, Clock3 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { MonthCalendar } from '@/components/app/MonthCalendar';
 import { StackHeader } from '@/components/app/StackHeader';
+import { TimeSheet } from '@/components/app/TimeWheel';
 import { BottomSheet, Button, Chip, ErrorText, FieldLabel, Input, Screen, SelectField, Txt } from '@/components/ui';
 import { regTypeLabels } from '@/constants/labels';
-import { colors, radius } from '@/constants/theme';
+import { colors } from '@/constants/theme';
 import { useFormError } from '@/hooks/use-form-error';
 import { createRegularization } from '@/lib/api/endpoints';
 import { errorMessage } from '@/lib/api/errors';
@@ -16,10 +17,6 @@ import { keys, refreshAttendance, useMe } from '@/lib/api/queries';
 import { addDays, fmtHm, fmtLongDate, fromYmd, todayYmd } from '@/lib/format';
 import type { RegType } from '@/types/api';
 
-const SLOTS = Array.from({ length: 18 * 4 }, (_, i) => {
-  const m = 6 * 60 + i * 15;
-  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
-});
 /** How far back a correction can be asked for (setting regularization_window_days). */
 const WINDOW_DAYS = 7;
 
@@ -36,7 +33,9 @@ export default function NewCorrectionScreen() {
   const qc = useQueryClient();
   const params = useLocalSearchParams<{ date?: string; type?: RegType }>();
   const today = todayYmd();
-  const sites = useMe().data?.sites ?? [];
+  const me = useMe().data;
+  const sites = me?.sites ?? [];
+  const shift = me?.shift;
   const [date, setDate] = useState<string | null>(params.date ?? null);
   const [type, setType] = useState<RegType>(params.type ?? 'MISSED_CHECK_IN');
   const [checkIn, setCheckIn] = useState<string | null>(null);
@@ -140,34 +139,12 @@ export default function NewCorrectionScreen() {
         </Txt>
       </BottomSheet>
 
-      <BottomSheet open={sheet === 'in' || sheet === 'out'} onClose={() => setSheet(null)} title={sheet === 'in' ? 'Check-in time' : 'Check-out time'}>
-        <View style={styles.slots}>
-          {SLOTS.map((s) => {
-            const selected = (sheet === 'in' ? checkIn : checkOut) === s;
-            return (
-              <Pressable
-                key={s}
-                onPress={() => {
-                  if (sheet === 'in') setCheckIn(s);
-                  else setCheckOut(s);
-                  setSheet(null);
-                }}
-                style={[styles.slot, selected && { backgroundColor: colors.primary, borderColor: colors.primary }]}
-              >
-                <Txt size={13} weight="medium" color={selected ? '#fff' : colors.ink}>
-                  {fmtHm(s)}
-                </Txt>
-              </Pressable>
-            );
-          })}
-        </View>
-      </BottomSheet>
+      <TimeSheet open={sheet === 'in'} title="Check-in time" initial={checkIn ?? shift?.start.slice(0, 5) ?? '09:00'} onClose={() => setSheet(null)} onDone={setCheckIn} />
+      <TimeSheet open={sheet === 'out'} title="Check-out time" initial={checkOut ?? shift?.end.slice(0, 5) ?? '18:00'} onClose={() => setSheet(null)} onDone={setCheckOut} />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  slots: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, paddingBottom: 8 },
-  slot: { flexBasis: '22%', flexGrow: 1, height: 40, borderRadius: radius.sm, borderWidth: 1, borderColor: colors.lineStrong, alignItems: 'center', justifyContent: 'center' },
 });

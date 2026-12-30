@@ -2,7 +2,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react-native';
 import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Txt } from '@/components/ui';
-import { colors } from '@/constants/theme';
+import { colors, isSoftDay } from '@/constants/theme';
 import { WEEKDAYS, fmtMonth, shiftMonth } from '@/lib/format';
 
 /** The month's weeks, with null for the empty cells. Days before `start` are empty, and weeks without any day are left out. */
@@ -20,7 +20,7 @@ function weeksOf(month: string, start?: string) {
 
 /**
  * Month grid. Used for My attendance (days coloured by status) and as the date picker in the leave and
- * correction forms (selected range highlighted). Cells size to the available width, so it fits any phone.
+ * correction forms (selected range highlighted). Cells share the available width, so it fits any phone.
  */
 export function MonthCalendar({
   month,
@@ -94,7 +94,7 @@ export function MonthCalendar({
                 const edge = isEdge(date);
                 const muted = !edge && !fill && (mutedOf?.(date) ?? false);
                 const bg = edge ? colors.primary : fill ?? (range ? colors.primarySoft : muted ? colors.porcelain : 'transparent');
-                const fg = disabled ? colors.lineStrong : edge || fill ? '#fff' : muted ? colors.subtle : colors.ink;
+                const fg = disabled ? colors.lineStrong : edge ? '#fff' : fill ? (isSoftDay(fill) ? colors.ink : '#fff') : muted ? colors.subtle : colors.ink;
                 return (
                   <Pressable key={date} style={styles.cell} disabled={disabled} onPress={() => onPress(date)} accessibilityLabel={date}>
                     <View style={[styles.day, { backgroundColor: bg }, date === today && styles.today]}>
@@ -119,7 +119,8 @@ const styles = StyleSheet.create({
   week: { flexDirection: 'row' },
   nextMonth: { textAlign: 'center', marginTop: 14, marginBottom: 6 },
   weekday: { flex: 1, textAlign: 'center', paddingVertical: 6, letterSpacing: 0.6 },
-  cell: { flex: 1, aspectRatio: 1, alignItems: 'center', justifyContent: 'center', maxHeight: 52 },
-  day: { width: '82%', maxWidth: 40, aspectRatio: 1, borderRadius: 999, alignItems: 'center', justifyContent: 'center' },
+  // Fixed sizes: with aspectRatio the circle grew into a tall oval on wide screens and covered the week above.
+  cell: { flex: 1, height: 44, alignItems: 'center', justifyContent: 'center' },
+  day: { width: 34, height: 34, borderRadius: 17, alignItems: 'center', justifyContent: 'center' },
   today: { borderWidth: 2, borderColor: colors.primary },
 });

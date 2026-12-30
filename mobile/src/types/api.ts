@@ -82,7 +82,7 @@ export interface AuthUser {
   id: string;
   full_name: string;
   employee_code: string;
-  role: 'SUPER_ADMIN' | 'ADMIN' | 'EMPLOYEE';
+  role: 'SUPER_ADMIN' | 'HR' | 'ADMIN' | 'EMPLOYEE';
 }
 
 export interface AuthTokens {

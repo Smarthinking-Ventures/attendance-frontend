@@ -30,7 +30,7 @@ import { errorNotice, LoadState, PageNotice, type Notice } from "@/components/ad
 import { activateUser, deactivateUser, downloadFile, listUsers, type UserRow } from "@/lib/admin-portal/api";
 import { useRefData } from "@/lib/admin-portal/ref-data";
 import { useAsync } from "@/lib/use-async";
-import type { Role } from "@/lib/types";
+import { seesEveryone, type Role } from "@/lib/types";
 import { useDeptScope } from "@/lib/admin-portal/dept-scope";
 import { listGroups } from "@/lib/admin-portal/groups";
 import { useCurrentAdmin } from "@/lib/admin-portal/session";
@@ -43,11 +43,12 @@ type SortKey = "code" | "name" | "department" | "lastLogin";
 const TAB_ROLES: Record<RoleTab, Role[] | null> = {
   all: null,
   employees: ["EMPLOYEE"],
-  admins: ["ADMIN", "SUPER_ADMIN"],
+  admins: ["ADMIN", "HR", "SUPER_ADMIN"],
 };
 
 const ROLE_TONE: Record<Role, "navy" | "blue" | "purple" | "grey"> = {
   SUPER_ADMIN: "navy",
+  HR: "purple",
   ADMIN: "blue",
   EMPLOYEE: "grey",
 };
@@ -65,7 +66,7 @@ export default function UsersPage() {
   const [managerId, setManagerId] = useState("");
   const [groupId, setGroupId] = useState("");
   const { data: groups } = useAsync(listGroups, []);
-  const isSuperAdmin = useCurrentAdmin().role === "SUPER_ADMIN";
+  const allEmployees = seesEveryone(useCurrentAdmin().role);
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<{ key: SortKey; dir: SortDir }>({ key: "code", dir: "asc" });
   const [page, setPage] = useState(1);
@@ -139,7 +140,7 @@ export default function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        subtitle={isSuperAdmin ? "Admins and the employees who work under them" : "The employees who work under you"}
+        subtitle={allEmployees ? "Admins, HR and all employees" : "The employees who work under you"}
         breadcrumbs={[{ label: "Users" }]}
         actions={
           <>
@@ -163,7 +164,7 @@ export default function UsersPage() {
         tabs={[
           { value: "all", label: "Everyone", count: tabCount("all") },
           { value: "employees", label: "Employees", count: tabCount("employees") },
-          { value: "admins", label: "Admins", count: tabCount("admins") },
+          { value: "admins", label: "Admins & HR", count: tabCount("admins") },
         ]}
       />
 
@@ -185,7 +186,7 @@ export default function UsersPage() {
             <option key={s.id} value={s.id}>{s.name}</option>
           ))}
         </Select>
-        {isSuperAdmin && (
+        {allEmployees && (
           <Select value={managerId} onChange={(e) => reset(setManagerId)(e.target.value)} className="w-full sm:w-48" aria-label="Works under">
             <option value="">Under any admin</option>
             {managers.map((m) => (
@@ -196,7 +197,7 @@ export default function UsersPage() {
         <Select value={groupId} onChange={(e) => reset(setGroupId)(e.target.value)} className="w-full sm:w-44" aria-label="Group">
           <option value="">All groups</option>
           {(groups ?? []).map((g) => (
-            <option key={g.id} value={g.id}>{isSuperAdmin ? `${g.name} · ${g.owner.fullName}` : g.name}</option>
+            <option key={g.id} value={g.id}>{allEmployees ? `${g.name} · ${g.owner.fullName}` : g.name}</option>
           ))}
         </Select>
         {hasFilters && (

@@ -16,6 +16,8 @@ export interface MapFence {
   highlight?: boolean;
   /** Outline colour (default: brand blue, grey when inactive). */
   color?: string;
+  /** false: `fitBounds` does not zoom out to show all of it */
+  fit?: boolean;
 }
 
 /** A line through points in order, e.g. an employee's route for the day. */
@@ -32,6 +34,8 @@ export interface MapPin {
   label?: string;
   color?: string;
   radius?: number;
+  /** Text always shown next to the pin (one line per item), e.g. its time. Hidden while it would cover the tag of a later pin. */
+  tag?: string[];
   /** GPS accuracy circle in metres */
   accuracyM?: number | null;
 }
@@ -178,6 +182,7 @@ export default function GeoMapInner({
       shape.addTo(group);
       L.circleMarker([f.center.lat, f.center.lng], { radius: 4, color: "#fff", weight: 2, fillColor: color, fillOpacity: 1, interactive: false }).addTo(group);
 
+      if (f.fit === false) continue;
       if (f.type === "POLYGON" && f.polygon?.length) f.polygon.forEach((p) => boundsPts.push([p.lat, p.lng]));
       else {
         const d = (f.radiusM ?? 100) / 111000;
@@ -216,6 +221,7 @@ export default function GeoMapInner({
       boundsPts.push(...pts);
     }
 
+    const tagged: { at: Leaflet.LatLng; tip: Leaflet.Tooltip }[] = [];
     for (const p of pins) {
       if (p.accuracyM) {
         L.circle([p.position.lat, p.position.lng], {
@@ -241,10 +247,38 @@ export default function GeoMapInner({
         onPinClickRef.current(p.id);
       });
       marker.addTo(group);
+      if (p.tag?.length) {
+        const text = document.createElement("div");
+        p.tag.forEach((line) => text.appendChild(document.createElement("div")).append(line));
+        const at = L.latLng(p.position.lat, p.position.lng);
+        const tip = L.tooltip({ permanent: true, direction: "right", offset: [8, 0], className: "map-tag", interactive: false }).setLatLng(at).setContent(text);
+        tip.addTo(group);
+        tagged.push({ at, tip });
+      }
       boundsPts.push([p.position.lat, p.position.lng]);
     }
 
+    // Tags that would overlap at this zoom are hidden; the last pin is drawn on top, so it keeps its tag.
+    const placeTags = () => {
+      const taken: { x: number; y: number; w: number; h: number }[] = [];
+      for (const { at, tip } of [...tagged].reverse()) {
+        const el = tip.getElement();
+        if (!el) continue;
+        const { x, y } = map.latLngToContainerPoint(at);
+        const box = { x, y: y - el.offsetHeight / 2, w: el.offsetWidth + 8, h: el.offsetHeight + 2 };
+        const free = taken.every((t) => box.x > t.x + t.w || t.x > box.x + box.w || box.y > t.y + t.h || t.y > box.y + box.h);
+        el.style.visibility = free ? "visible" : "hidden";
+        if (free) taken.push(box);
+      }
+    };
+
     if (fitBounds && boundsPts.length) map.fitBounds(boundsPts, { padding: [36, 36], maxZoom: 17, animate: false });
+    if (!tagged.length) return;
+    placeTags();
+    map.on("zoomend", placeTags);
+    return () => {
+      map.off("zoomend", placeTags);
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [dataKey, fitBounds, mapVersion]);
 
