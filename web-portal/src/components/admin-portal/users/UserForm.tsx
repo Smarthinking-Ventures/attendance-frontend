@@ -20,7 +20,8 @@ import { useCurrentAdmin } from "@/lib/admin-portal/session";
 import { errorMessage, isApiError, type UserDetailDto } from "@/lib/api";
 import { todayIso, useToday } from "@/lib/today";
 import { useAsync } from "@/lib/use-async";
-import type { Role, User } from "@/lib/types";
+import { fmtRole } from "@/lib/format";
+import { canManageAccount, seesEveryone, type Role, type User } from "@/lib/types";
 
 export interface UserFormValues {
   employeeCode: string;
@@ -51,11 +52,12 @@ type Errors = Partial<Record<keyof UserFormValues, string>>;
 export const ROLE_OPTIONS: { value: Role; label: string }[] = [
   { value: "EMPLOYEE", label: "Employee" },
   { value: "ADMIN", label: "Admin" },
+  { value: "HR", label: "HR" },
   { value: "SUPER_ADMIN", label: "Super Admin" },
 ];
 
 /** Roles that log in to the web portal and therefore need an email (BRD W8). */
-export const EMAIL_REQUIRED_ROLES: Role[] = ["SUPER_ADMIN", "ADMIN"];
+export const EMAIL_REQUIRED_ROLES: Role[] = ["SUPER_ADMIN", "HR", "ADMIN"];
 
 /** Next business day: a shift change can't rewrite a day that already started. */
 const tomorrowIso = () => todayIso(new Date(Date.now() + 86_400_000));
@@ -161,7 +163,9 @@ export function UserForm({
   const { departments, sites, shifts } = useRefData();
   const { data: allUsers } = useAsync(listUsers, []);
   const { data: groups } = useAsync(listGroups, []);
-  const isSuperAdmin = useCurrentAdmin().role === "SUPER_ADMIN";
+  const myRole = useCurrentAdmin().role;
+  const picksAdmin = seesEveryone(myRole);
+  const readOnly = !!user && !canManageAccount(myRole, user.role);
   const [v, setV] = useState<UserFormValues>(() => valuesFromUser(user));
   const [initial] = useState(v);
   const [errors, setErrors] = useState<Errors>({});
@@ -175,6 +179,8 @@ export function UserForm({
 
   const set = <K extends keyof UserFormValues>(key: K, value: UserFormValues[K]) => {
     const next = { ...v, [key]: value };
+    // like the server's default: employees are tracked, HR and admins only when asked
+    if (key === "role" && !isEdit) next.isAttendanceTracked = value === "EMPLOYEE" || !value;
     setV(next);
     setSaved(false);
     if (submitted) setErrors(validate({ ...next, shiftEffectiveFrom: next.shiftEffectiveFrom || effectiveFrom }, isEdit));
@@ -225,8 +231,8 @@ export function UserForm({
       email: values.email.trim() || null,
       role,
       department_id: values.departmentId || null,
-      // an Admin's employees are always their own (the server sets it); only a Super Admin chooses
-      ...(isSuperAdmin ? { manager_id: role === "EMPLOYEE" ? values.managerId || null : null } : {}),
+      // an Admin's employees are always their own (the server sets it); HR and a Super Admin choose
+      ...(picksAdmin ? { manager_id: role === "EMPLOYEE" ? values.managerId || null : null } : {}),
       ...(role === "EMPLOYEE" ? { group_id: values.groupId || null } : {}),
       designation: values.designation.trim() || null,
       date_of_joining: values.dateOfJoining || null,
@@ -278,11 +284,11 @@ export function UserForm({
   };
 
   const admins = (allUsers ?? []).filter((u) => u.role === "ADMIN" && u.status === "ACTIVE" && u.id !== user?.id);
-  // an Admin may only create employees; a Super Admin also creates admins
-  const roleOptions = ROLE_OPTIONS.filter((r) => isSuperAdmin || r.value === "EMPLOYEE" || r.value === v.role);
+  // HR and an Admin may only create employees; a Super Admin also creates HR and admins
+  const roleOptions = ROLE_OPTIONS.filter((r) => myRole === "SUPER_ADMIN" || r.value === "EMPLOYEE" || r.value === v.role);
   // groups belong to the admin the person works under (for an Admin: their own)
-  const groupOwner = isSuperAdmin ? v.managerId : (user?.managerId ?? "");
-  const groupOptions = (groups ?? []).filter((g) => !isSuperAdmin || g.owner.id === groupOwner);
+  const groupOwner = picksAdmin ? v.managerId : (user?.managerId ?? "");
+  const groupOptions = (groups ?? []).filter((g) => !picksAdmin || g.owner.id === groupOwner);
   const errorCount = Object.keys(errors).length;
 
   return (
@@ -312,7 +318,13 @@ export function UserForm({
         </div>
       )}
 
-      <div className="grid items-start gap-6 xl:grid-cols-2">
+      {readOnly && (
+        <p className="mb-5 rounded-[var(--radius-card)] border border-line bg-porcelain px-4 py-3 text-[13.5px] text-muted">
+          Only a Super Admin can change {fmtRole(user.role)} accounts.
+        </p>
+      )}
+
+      <fieldset disabled={readOnly} className="grid min-w-0 items-start gap-6 xl:grid-cols-2">
         {/* Personal */}
         <Section icon={<UserRound size={18} />} title="Personal information" subtitle="Basic details and identification">
           <div className="mb-5">
@@ -385,7 +397,7 @@ export function UserForm({
               label="Email"
               required={!!v.role && EMAIL_REQUIRED_ROLES.includes(v.role)}
               error={errors.email}
-              hint="Required for admins (web portal login)"
+              hint="Required for HR and admins (web portal login)"
             >
               <Input type="email" value={v.email} onChange={(e) => set("email", e.target.value)} placeholder="name@company.com" className={errCls(errors.email)} />
             </Field>
@@ -427,10 +439,10 @@ export function UserForm({
                 ))}
               </Select>
             </Field>
-            {v.role === "EMPLOYEE" && isSuperAdmin && (
+            {v.role === "EMPLOYEE" && picksAdmin && (
               <Field label="Works under (Admin)" hint="This admin sees and tracks them, and approves their requests">
                 <Select value={v.managerId} onChange={(e) => setV((cur) => ({ ...cur, managerId: e.target.value, groupId: "" }))}>
-                  <option value="">No admin (Super Admins only)</option>
+                  <option value="">No admin (HR and Super Admins only)</option>
                   {admins.map((m) => (
                     <option key={m.id} value={m.id}>{m.fullName} · {m.employeeCode}</option>
                   ))}
@@ -438,8 +450,8 @@ export function UserForm({
               </Field>
             )}
             {v.role === "EMPLOYEE" && (
-              <Field label="Group" hint={isSuperAdmin && !v.managerId ? "Pick an admin first: groups belong to an admin" : "One of the admin's groups, e.g. a team or project"}>
-                <Select value={v.groupId} onChange={(e) => set("groupId", e.target.value)} disabled={isSuperAdmin && !v.managerId}>
+              <Field label="Group" hint={picksAdmin && !v.managerId ? "Pick an admin first: groups belong to an admin" : "One of the admin's groups, e.g. a team or project"}>
+                <Select value={v.groupId} onChange={(e) => set("groupId", e.target.value)} disabled={picksAdmin && !v.managerId}>
                   <option value="">No group</option>
                   {groupOptions.map((g) => (
                     <option key={g.id} value={g.id}>{g.name}</option>
@@ -501,11 +513,11 @@ export function UserForm({
             </Field>
           </div>
         </Section>
-      </div>
+      </fieldset>
 
       <div className="mt-6 flex items-center gap-3">
-        <Button type="submit" disabled={saving}>{saving ? "Saving…" : isEdit ? "Save changes" : "Create user"}</Button>
-        <Button variant="secondary" onClick={onCancel}>Cancel</Button>
+        {!readOnly && <Button type="submit" disabled={saving}>{saving ? "Saving…" : isEdit ? "Save changes" : "Create user"}</Button>}
+        <Button variant="secondary" onClick={onCancel}>{readOnly ? "Back" : "Cancel"}</Button>
       </div>
     </form>
   );

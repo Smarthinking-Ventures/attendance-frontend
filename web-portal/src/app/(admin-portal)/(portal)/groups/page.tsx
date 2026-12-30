@@ -9,14 +9,15 @@ import { Button, Card, Checkbox, EmptyState, Field, FilterBar, IconButton, Input
 import { listUsers, type UserRow } from "@/lib/admin-portal/api";
 import { createGroup, deleteGroup, getGroup, listGroups, setGroupMembers, updateGroup, type GroupRow } from "@/lib/admin-portal/groups";
 import { useCurrentAdmin } from "@/lib/admin-portal/session";
+import { seesEveryone } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 
 /**
  * Groups: an admin organises the employees who work under them (for example by team or project) and filters
- * users by group. Who sees whom still follows who works under which admin. Super Admins see every admin's groups.
+ * users by group. Who sees whom still follows who works under which admin. HR and Super Admins see every admin's groups.
  */
 export default function GroupsPage() {
-  const isSuperAdmin = useCurrentAdmin().role === "SUPER_ADMIN";
+  const allEmployees = seesEveryone(useCurrentAdmin().role);
   const { data, error, loading, reload } = useAsync(listGroups, []);
   const { data: users } = useAsync(listUsers, []);
   const list = useMemo(() => [...(data ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [data]);
@@ -82,7 +83,7 @@ export default function GroupsPage() {
     <>
       <PageHeader
         title="Groups"
-        subtitle={isSuperAdmin ? "Every admin's groups of the employees who work under them" : "Organise the employees who work under you, e.g. by team or project"}
+        subtitle={allEmployees ? "Every admin's groups of the employees who work under them" : "Organise the employees who work under you, e.g. by team or project"}
         breadcrumbs={[{ label: "Manage" }, { label: "Groups" }]}
         actions={
           <Button onClick={() => openForm(null)}>
@@ -99,7 +100,7 @@ export default function GroupsPage() {
         <Card>
           <FilterBar>
             <SearchInput value={query} onChange={setQuery} placeholder="Search groups" className="w-64" />
-            {isSuperAdmin && (
+            {allEmployees && (
               <Select value={ownerId} onChange={(e) => setOwnerId(e.target.value)} className="w-52" aria-label="Admin">
                 <option value="">Every admin</option>
                 {admins.map((a) => (
@@ -113,7 +114,7 @@ export default function GroupsPage() {
               <tr>
                 <Th>Name</Th>
                 <Th>Description</Th>
-                {isSuperAdmin && <Th>Admin</Th>}
+                {allEmployees && <Th>Admin</Th>}
                 <Th>Members</Th>
                 <Th className="text-right">Actions</Th>
               </tr>
@@ -121,7 +122,7 @@ export default function GroupsPage() {
             <tbody>
               {rows.length === 0 ? (
                 <tr>
-                  <Td colSpan={isSuperAdmin ? 5 : 4}>
+                  <Td colSpan={allEmployees ? 5 : 4}>
                     <EmptyState icon={<UsersRound size={28} />} title="No groups yet" text="Add a group, then pick the employees who belong to it." />
                   </Td>
                 </tr>
@@ -134,7 +135,7 @@ export default function GroupsPage() {
                       </button>
                     </Td>
                     <Td className="text-muted">{g.description || "–"}</Td>
-                    {isSuperAdmin && <Td className="text-muted">{g.owner.fullName}</Td>}
+                    {allEmployees && <Td className="text-muted">{g.owner.fullName}</Td>}
                     <Td>{g.memberCount}</Td>
                     <Td className="text-right">
                       <span className="inline-flex items-center gap-0.5">
@@ -160,7 +161,7 @@ export default function GroupsPage() {
         </Card>
       )}
 
-      <GroupFormModal key={formKey} open={formOpen} group={editing} admins={isSuperAdmin ? admins : null} onClose={() => setFormOpen(false)} onSave={save} saving={busy} />
+      <GroupFormModal key={formKey} open={formOpen} group={editing} admins={allEmployees ? admins : null} onClose={() => setFormOpen(false)} onSave={save} saving={busy} />
 
       {members && (
         <MembersModal
@@ -208,7 +209,7 @@ function GroupFormModal({
 }: {
   open: boolean;
   group: GroupRow | null;
-  /** Super Admin: the admins a new group can belong to. */
+  /** Super Admin and HR: the admins a new group can belong to. */
   admins: UserRow[] | null;
   onClose: () => void;
   onSave: (body: { name: string; description: string | null; owner_id?: string }) => void;

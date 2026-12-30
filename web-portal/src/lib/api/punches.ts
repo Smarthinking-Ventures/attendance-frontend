@@ -11,6 +11,8 @@ export interface PunchListQuery extends ListQuery, DateRangeQuery {
   type?: PunchType;
   review_status?: PunchReview;
   time_mismatch?: boolean;
+  /** Only punches that still have their selfie, each with `selfie_url`. */
+  with_photo?: boolean;
 }
 
 export interface PunchDto {
@@ -32,6 +34,8 @@ export interface PunchDto {
   device: { model: string | null; platform: Platform } | null;
   /** Storage key; null once retention deleted it. Show it through GET /files/signed-url. */
   selfie_key: string | null;
+  /** 5-minute link to the selfie; only with `with_photo=true`. */
+  selfie_url?: string;
   review_status: PunchReview;
   review_remark: string | null;
 }

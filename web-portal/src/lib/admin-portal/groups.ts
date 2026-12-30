@@ -36,7 +36,7 @@ const toRow = (g: GroupDto): GroupRow => ({
   owner: { id: g.owner.id, fullName: g.owner.full_name, employeeCode: g.owner.employee_code },
 });
 
-/** An Admin gets their own groups; a Super Admin gets every admin's. */
+/** An Admin gets their own groups; HR and a Super Admin get every admin's. */
 export const listGroups = async () => (await api.all<GroupDto>("/groups")).map(toRow);
 
 export async function getGroup(id: string) {
@@ -47,7 +47,7 @@ export async function getGroup(id: string) {
   };
 }
 
-/** `owner_id`: Super Admin only, the admin the group belongs to. */
+/** `owner_id`: Super Admin and HR only, the admin the group belongs to. */
 export const createGroup = async (body: { name: string; description?: string | null; owner_id?: string }) =>
   toRow(await api.post<GroupDto>("/groups", body));
 

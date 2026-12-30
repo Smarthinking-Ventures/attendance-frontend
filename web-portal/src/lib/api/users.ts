@@ -110,11 +110,11 @@ export interface CreateUserRequest {
   full_name: string;
   /** E.164, e.g. +919876543210 */
   phone: string;
-  /** Required for SUPER_ADMIN and ADMIN. */
+  /** Required for SUPER_ADMIN, HR and ADMIN. */
   email?: string | null;
   role?: Role;
   department_id?: Id | null;
-  /** Super Admin only: the admin an employee works under. An Admin's new employees are always their own. */
+  /** Super Admin and HR only: the admin an employee works under. An Admin's new employees are always their own. */
   manager_id?: Id | null;
   group_id?: Id | null;
   designation?: string | null;

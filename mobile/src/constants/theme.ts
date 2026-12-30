@@ -50,6 +50,11 @@ export const statusColors: Record<AttendanceStatus, string> = {
   ON_LEAVE: '#0E8FA8',
 };
 
+/** Lighter fills for days in the month calendar, with dark text on them. Badges keep the strong colours, which can be read as text. */
+const softDays = { PRESENT: '#B2DFCB', LATE: '#F7DDA4', ABSENT: '#E6B8AF', WEEK_OFF: '#DDE1E8' };
+export const calendarColors: Record<AttendanceStatus, string> = { ...statusColors, ...softDays };
+export const isSoftDay = (fill: string) => Object.values<string>(softDays).includes(fill);
+
 export const statusLabels: Record<AttendanceStatus, string> = {
   PRESENT: 'Present',
   LATE: 'Late',

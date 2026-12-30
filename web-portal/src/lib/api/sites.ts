@@ -69,7 +69,7 @@ export interface SiteUserDto {
   full_name: string;
   phone: string;
   status: "ACTIVE" | "INACTIVE";
-  role: "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE";
+  role: "SUPER_ADMIN" | "HR" | "ADMIN" | "EMPLOYEE";
   is_primary: boolean;
 }
 

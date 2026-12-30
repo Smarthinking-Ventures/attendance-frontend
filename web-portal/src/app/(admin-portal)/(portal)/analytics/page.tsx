@@ -62,7 +62,7 @@ export default function AnalyticsPage() {
         <div className="mb-5 flex items-start gap-3 rounded-[var(--radius-card)] border border-primary/25 bg-primary-soft px-4 py-3 text-[13.5px] text-navy">
           <UsersRound size={18} className="mt-0.5 shrink-0" />
           <span>
-            Showing <span className="font-semibold">the people who work under you</span>. The Super Admin sees the whole company.
+            Showing <span className="font-semibold">the people who work under you</span>. HR and the Super Admin see the whole company.
           </span>
         </div>
       )}
