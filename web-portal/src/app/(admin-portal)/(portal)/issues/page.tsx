@@ -11,6 +11,7 @@ import { Badge, Button, Card, EmptyState, FilterBar, PersonCell, SearchInput, Ta
 import { ISSUE_CATEGORY_LABEL, listIssues, type IssueStatus } from "@/lib/admin-portal/issues";
 import { useCurrentAdmin } from "@/lib/admin-portal/session";
 import { fmtDateTime } from "@/lib/format";
+import { seesEveryone } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 
 type Tab = IssueStatus | "ALL";
@@ -25,7 +26,7 @@ const REFRESH_MS = 30_000;
 export default function IssuesPage() {
   const router = useRouter();
   const linkedId = useSearchParams().get("ticket");
-  const isSuperAdmin = useCurrentAdmin().role === "SUPER_ADMIN";
+  const allEmployees = seesEveryone(useCurrentAdmin().role);
   const { data, error, loading, reload } = useAsync(listIssues, [linkedId]);
   useEffect(() => {
     const timer = setInterval(reload, REFRESH_MS);
@@ -52,7 +53,7 @@ export default function IssuesPage() {
     <>
       <PageHeader
         title="Issue Tickets"
-        subtitle={isSuperAdmin ? "Problems employees reported from the app" : "Problems the employees who work under you reported from the app"}
+        subtitle={allEmployees ? "Problems employees reported from the app" : "Problems the employees who work under you reported from the app"}
         breadcrumbs={[{ label: "Workflows" }, { label: "Issue Tickets" }]}
       />
 

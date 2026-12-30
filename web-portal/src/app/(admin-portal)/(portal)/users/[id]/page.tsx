@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useMemo, useState } from "react";
-import { ArrowLeft, CalendarDays, Mail, MapPin, Phone, Power, Smartphone, UserX } from "lucide-react";
+import { ArrowLeft, CalendarDays, Images, Mail, MapPin, Phone, Power, Route, Smartphone, UserX } from "lucide-react";
 
 import { PageHeader } from "@/components/shared/layout/PageHeader";
 import { Avatar, Badge, Button, Card, CardHeader, EmptyState, LinkButton, Table, Tabs, Td, Th, Tr } from "@/components/shared/ui";
@@ -16,6 +16,7 @@ import { fmtDate, fmtDateOfIso, fmtDateTime, fmtMinutes, fmtPlatform, fmtRole, f
 import { activateUser, deactivateUser, getUser, toUserRow } from "@/lib/admin-portal/api";
 import { useCurrentAdmin } from "@/lib/admin-portal/session";
 import { isApiError, type UserDetailDto } from "@/lib/api";
+import { canManageAccount } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 
 type Tab = "profile" | "history" | "devices" | "attendance" | "face";
@@ -43,7 +44,7 @@ function historyOf(u: UserDetailDto): HistoryRow[] {
   ];
 }
 
-/** W8 — User detail + edit. W18 — Face tab (Admin, Super Admin). */
+/** W8 — User detail + edit. W18 — Face tab (Admin, HR, Super Admin). */
 export default function UserDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
@@ -57,7 +58,7 @@ export default function UserDetailPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<Notice>(null);
   const admin = useCurrentAdmin();
-  const canFace = admin.role === "SUPER_ADMIN" || admin.role === "ADMIN";
+  const canFace = admin.role !== "EMPLOYEE";
   const notFound = isApiError(error) && (error.code === "NOT_FOUND" || error.code === "VALIDATION_ERROR");
 
   if (!user && !notFound) {
@@ -90,6 +91,7 @@ export default function UserDetailPage() {
   const userDevices = d.device_history;
   const days = d.recent_attendance;
   const active = user.status === "ACTIVE";
+  const canManage = canManageAccount(admin.role, user.role);
 
   const toggleStatus = async () => {
     setBusy(true);
@@ -107,12 +109,26 @@ export default function UserDetailPage() {
   return (
     <>
       <PageHeader
-        title="Edit user"
+        title={canManage ? "Edit user" : "User"}
         breadcrumbs={[{ label: "Users", href: "/users" }, { label: user.fullName }]}
         actions={
-          <Button variant={active ? "danger" : "success"} onClick={() => setConfirm(true)}>
-            <Power size={16} /> {active ? "Deactivate" : "Activate"}
-          </Button>
+          <>
+            {user.isAttendanceTracked && (
+              <>
+                <LinkButton href={`/daily-photos?user=${user.id}`} variant="secondary">
+                  <Images size={16} /> Photos
+                </LinkButton>
+                <LinkButton href={`/location-history?user=${user.id}`} variant="secondary">
+                  <Route size={16} /> Location
+                </LinkButton>
+              </>
+            )}
+            {canManage && (
+              <Button variant={active ? "danger" : "success"} onClick={() => setConfirm(true)}>
+                <Power size={16} /> {active ? "Deactivate" : "Activate"}
+              </Button>
+            )}
+          </>
         }
       />
 

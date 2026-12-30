@@ -322,6 +322,10 @@ const toPunchRow = (p: PunchDto): PunchRow => ({
 export const listPunches = async (f: { from: string; to: string; site_id?: string; user_id?: string }) =>
   (await api.all<PunchDto>("/punches", { ...f, sort: "-time" })).map(toPunchRow);
 
+/** Check-in, check-out and break selfies in the range, newest first. Punches whose photo was deleted are left out. */
+export const listPhotos = (f: { from: string; to: string; user_id?: string }) =>
+  api.all<PunchDto>("/punches", { ...f, with_photo: true, sort: "-time" });
+
 export const reviewPunch = (id: string, status: Exclude<PunchReview, "NONE">, remark?: string) =>
   api.patch<PunchReviewResponse>(`/punches/${id}/review`, { review_status: status, ...(remark ? { remark } : {}) });
 
@@ -501,6 +505,8 @@ export async function getDayRoute(userId: string, date?: string) {
   const res = await api.get<RouteResponse>("/live-map/route", { query: { user_id: userId, date } });
   return {
     ...res,
+    /** Every reading, also those without a position. */
+    readings: res.points,
     points: res.points.flatMap((p) => (p.latitude != null && p.longitude != null ? [{ ...p, position: { lat: p.latitude, lng: p.longitude } }] : [])),
     gaps: res.points.filter((p) => p.latitude == null || p.longitude == null).length,
   };

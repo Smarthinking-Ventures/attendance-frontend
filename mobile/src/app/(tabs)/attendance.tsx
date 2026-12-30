@@ -8,7 +8,7 @@ import { MonthCalendar } from '@/components/app/MonthCalendar';
 import { PhotoViewer } from '@/components/app/PhotoViewer';
 import { Badge, BottomSheet, Button, Card, CardHeader, EmptyState, Grid2, PageTitle, Row, Screen, StatusBadge, Txt } from '@/components/ui';
 import { punchTitles } from '@/constants/labels';
-import { colors, radius, statusColors, statusLabels } from '@/constants/theme';
+import { calendarColors, colors, radius, statusLabels } from '@/constants/theme';
 import { useNow } from '@/hooks/use-now';
 import { usePullRefresh } from '@/hooks/use-pull-refresh';
 import { errorMessage } from '@/lib/api/errors';
@@ -76,15 +76,15 @@ export default function AttendanceScreen() {
           isDisabled={(d) => d > today}
           colorOf={(d) => {
             const day = byDate.get(d);
-            return day ? statusColors[day.status] : null;
+            return day ? calendarColors[day.status] : null;
           }}
           mutedOf={(d) => !byDate.has(d) && weekOffs.includes(fromYmd(d).getDay())}
           onPress={setOpen}
         />
         <View style={styles.legend}>
-          {(Object.keys(statusColors) as AttendanceStatus[]).map((s) => (
+          {(Object.keys(calendarColors) as AttendanceStatus[]).map((s) => (
             <View key={s} style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
-              <View style={[styles.dot, { backgroundColor: statusColors[s] }]} />
+              <View style={[styles.dot, { backgroundColor: calendarColors[s] }]} />
               <Txt size={11.5} color={colors.muted}>
                 {statusLabels[s]}
               </Txt>
@@ -118,7 +118,7 @@ export default function AttendanceScreen() {
             {SUMMARY.map((s) => (
               <View key={s.key} style={styles.stat}>
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                  <View style={[styles.dot, { backgroundColor: statusColors[s.status] }]} />
+                  <View style={[styles.dot, { backgroundColor: calendarColors[s.status] }]} />
                   <Txt size={12} weight="medium" color={colors.muted} numberOfLines={1}>
                     {statusLabels[s.status]}
                   </Txt>

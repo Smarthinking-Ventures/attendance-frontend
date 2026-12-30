@@ -10,6 +10,7 @@ import { RequestStatusBadge } from "@/components/shared/ui/status";
 import { decideTravelRequest, listTravelRequests, type TravelRow, type TravelStatus } from "@/lib/admin-portal/travel";
 import { useCurrentAdmin } from "@/lib/admin-portal/session";
 import { fmtDate, fmtDateTime } from "@/lib/format";
+import { seesEveryone } from "@/lib/types";
 import { useAsync } from "@/lib/use-async";
 
 type Tab = TravelStatus | "ALL";
@@ -24,7 +25,7 @@ const mapLink = (lat: number, lng: number) => `https://www.google.com/maps?q=${l
  * on the live map.
  */
 export default function TravelRequestsPage() {
-  const isSuperAdmin = useCurrentAdmin().role === "SUPER_ADMIN";
+  const allEmployees = seesEveryone(useCurrentAdmin().role);
   const { data, error, loading, reload } = useAsync(listTravelRequests, []);
   const list = useMemo(() => data ?? [], [data]);
   const [tab, setTab] = useState<Tab>("PENDING");
@@ -43,7 +44,7 @@ export default function TravelRequestsPage() {
     <>
       <PageHeader
         title="Travel Requests"
-        subtitle={isSuperAdmin ? "Trips employees asked to make; their admin or you decide" : "Trips the employees who work under you asked to make"}
+        subtitle={allEmployees ? "Trips employees asked to make; their admin or you decide" : "Trips the employees who work under you asked to make"}
         breadcrumbs={[{ label: "Workflows" }, { label: "Travel Requests" }]}
       />
 

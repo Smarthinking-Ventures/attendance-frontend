@@ -1,7 +1,13 @@
 /** Domain types from the BRD (sections 6 and 7). */
 
-/** Super Admin > Admin > Employee (the Manager role is retired). */
-export type Role = "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE";
+/** Super Admin > HR (every employee) > Admin (the people under them) > Employee. */
+export type Role = "SUPER_ADMIN" | "HR" | "ADMIN" | "EMPLOYEE";
+
+/** Super Admins and HR work with everyone in the organization; an Admin with the people under them. */
+export const seesEveryone = (role: Role) => role === "SUPER_ADMIN" || role === "HR";
+
+/** HR, Admin and Super Admin accounts are changed by a Super Admin only. */
+export const canManageAccount = (actor: Role, target: Role) => actor === "SUPER_ADMIN" || target === "EMPLOYEE";
 export type UserStatus = "ACTIVE" | "INACTIVE";
 export type DeviceStatus = "PENDING" | "APPROVED" | "REJECTED" | "REVOKED";
 /** WEB = employee web pages (browser-generated device ID). */
